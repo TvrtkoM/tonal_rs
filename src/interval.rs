@@ -7,7 +7,7 @@
 
 use crate::{
     pitch::{NoteCoordinates, Pitch, PitchCoordinates},
-    pitch_interval::{IntervalType, IntoInterval, coord_to_interval},
+    pitch_interval::{IntervalType, IntoInterval, Quality, coord_to_interval},
 };
 
 const INTERVALS: [&str; 7] = ["1P", "2M", "3M", "4P", "5P", "6m", "7m"];
@@ -118,6 +118,82 @@ pub fn invert(name: &str) -> Option<String> {
     Some(res.name)
 }
 
+/// How consonant an interval is, by its textbook category.
+///
+/// Returned by [`consonance`]. Its `Display` prints tonal's string
+/// (`"perfect"`, `"imperfect"` or `"dissonant"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Consonance {
+    /// A perfect unison, fifth or octave (and the fourth with
+    /// [`ConsonanceOptions::consonant_fourth`]), in any octave.
+    Perfect,
+    /// A major or minor third or sixth, in any octave.
+    Imperfect,
+    /// Every other interval.
+    Dissonant,
+}
+
+impl std::fmt::Display for Consonance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Consonance::Perfect => "perfect",
+            Consonance::Imperfect => "imperfect",
+            Consonance::Dissonant => "dissonant",
+        })
+    }
+}
+
+/// Options for [`consonance`] and [`is_consonant`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ConsonanceOptions {
+    /// Count the perfect fourth as a perfect consonance, as in harmony
+    /// between upper voices. Default `false`: a dissonance, as in
+    /// counterpoint.
+    pub consonant_fourth: bool,
+}
+
+/// Get the consonance of an interval, or `None` for an invalid interval.
+///
+/// The spelling decides, not the sound: `4d` sounds like a major third but is
+/// dissonant. The direction and the octaves don't matter.
+///
+/// ```rust
+/// use tonal_rs::interval::{self, Consonance, ConsonanceOptions};
+/// let default = ConsonanceOptions::default();
+/// assert_eq!(interval::consonance("5P", default), Some(Consonance::Perfect));
+/// assert_eq!(interval::consonance("-10m", default), Some(Consonance::Imperfect));
+/// assert_eq!(interval::consonance("4P", default), Some(Consonance::Dissonant));
+/// let fourth = ConsonanceOptions { consonant_fourth: true };
+/// assert_eq!(interval::consonance("4P", fourth), Some(Consonance::Perfect));
+/// assert_eq!(interval::consonance("x", default), None);
+/// ```
+pub fn consonance(name: &str, options: ConsonanceOptions) -> Option<Consonance> {
+    let i = name.into_interval()?;
+    let simple = (i.num.abs() - 1) % 7 + 1;
+    Some(match i.q {
+        Quality::Perfect if simple == 1 || simple == 5 => Consonance::Perfect,
+        Quality::Perfect if simple == 4 && options.consonant_fourth => Consonance::Perfect,
+        Quality::Major | Quality::Minor if simple == 3 || simple == 6 => Consonance::Imperfect,
+        _ => Consonance::Dissonant,
+    })
+}
+
+/// Whether an interval is a perfect or imperfect consonance (see
+/// [`consonance`]). Invalid intervals are not consonant.
+///
+/// ```rust
+/// use tonal_rs::interval::{self, ConsonanceOptions};
+/// assert!(interval::is_consonant("6m", ConsonanceOptions::default()));
+/// assert!(!interval::is_consonant("7M", ConsonanceOptions::default()));
+/// assert!(!interval::is_consonant("x", ConsonanceOptions::default()));
+/// ```
+pub fn is_consonant(name: &str, options: ConsonanceOptions) -> bool {
+    matches!(
+        consonance(name, options),
+        Some(Consonance::Perfect | Consonance::Imperfect)
+    )
+}
+
 const IN: [i32; 12] = [1, 2, 2, 3, 3, 4, 5, 5, 6, 6, 7, 7];
 const IQ: [char; 12] = ['P', 'm', 'M', 'm', 'M', 'P', 'd', 'P', 'm', 'M', 'm', 'M'];
 
@@ -197,7 +273,7 @@ pub fn transpose_fifths(interval: &str, fifths: i32) -> Option<String> {
 
     let (n_fifths, n_octs) = ivl.coord.into();
 
-    let new_coord = NoteCoordinates(n_fifths + fifths, n_octs);
+    let new_coord = NoteCoordinates(n_fifths.checked_add(fifths)?, n_octs);
     let pitch_coord = PitchCoordinates::Note(new_coord);
 
     Some(coord_to_interval(&pitch_coord, false)?.name)
@@ -312,6 +388,33 @@ mod tests {
     }
 
     #[test]
+    fn test_huge_intervals_are_not_valid() {
+        let a256 = format!("1{}", "A".repeat(256));
+        assert_eq!(
+            name(&format!("1{}", "A".repeat(255))).map(|n| n.len()),
+            Some(256)
+        );
+        assert_eq!(name(&a256), None);
+        assert_eq!(name(&format!("{}5", "d".repeat(256))), None);
+        assert_eq!(name("99999999999P"), None);
+        assert_eq!(name("-2147483648P"), None);
+        assert_eq!(name("2000000000P"), None);
+        let a254 = format!("1{}", "A".repeat(254));
+        assert_eq!(add(&a254, "1A"), Some(format!("1{}", "A".repeat(255))));
+        assert_eq!(add(&a254, "1AA"), None);
+        assert_eq!(transpose_fifths("5P", i32::MAX), None);
+    }
+
+    #[test]
+    fn test_any_number_of_augmented_or_diminished() {
+        assert_eq!(semitones("4AAAAA"), Some(10));
+        assert_eq!(name("AAAAA4").as_deref(), Some("4AAAAA"));
+        assert_eq!(name("ddd5").as_deref(), Some("5ddd"));
+        assert_eq!(semitones("-5ddddd"), Some(-2));
+        assert_eq!(add("4AAAA", "1A").as_deref(), Some("4AAAAA"));
+    }
+
+    #[test]
     fn test_from_semitones() {
         let map_semis =
             |semis: &[i32]| -> Vec<String> { semis.iter().map(|s| from_semitones(*s)).collect() };
@@ -348,6 +451,110 @@ mod tests {
         assert_eq!(subtract("3M", "5P"), Some("-3m".to_string()));
         let subs: Vec<String> = names().iter().map(|n| subtract("5P", n).unwrap()).collect();
         assert_eq!(subs, ["5P", "4P", "3m", "2M", "1P", "-2m", "-3m"]);
+    }
+
+    // Every interval up to two octaves, with qualities from dd to AA, up and
+    // down.
+    fn all_intervals() -> Vec<String> {
+        let ascending: Vec<String> = (1..=15)
+            .flat_map(|num| {
+                let qs: &[&str] = if [1, 4, 5, 8, 11, 12, 15].contains(&num) {
+                    &["dd", "d", "P", "A", "AA"]
+                } else {
+                    &["dd", "d", "m", "M", "A", "AA"]
+                };
+                qs.iter().map(move |q| format!("{num}{q}"))
+            })
+            .collect();
+        let descending = ascending.iter().map(|i| format!("-{i}"));
+        ascending.clone().into_iter().chain(descending).collect()
+    }
+
+    #[test]
+    fn test_consonance_textbook_categories() {
+        let default = ConsonanceOptions::default();
+        let perfect = ["1P", "5P", "8P", "12P", "15P"];
+        let imperfect = ["3m", "3M", "6m", "6M", "10m", "10M", "13m", "13M"];
+        for i in all_intervals() {
+            let unsigned = i.trim_start_matches('-');
+            let expected = if perfect.contains(&unsigned) {
+                Consonance::Perfect
+            } else if imperfect.contains(&unsigned) {
+                Consonance::Imperfect
+            } else {
+                Consonance::Dissonant
+            };
+            assert_eq!(consonance(&i, default), Some(expected), "{i}");
+            assert_eq!(
+                is_consonant(&i, default),
+                expected != Consonance::Dissonant,
+                "{i}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_consonance_fourth() {
+        let default = ConsonanceOptions::default();
+        let options = ConsonanceOptions {
+            consonant_fourth: true,
+        };
+        assert_eq!(consonance("4P", default), Some(Consonance::Dissonant));
+        assert_eq!(consonance("4P", options), Some(Consonance::Perfect));
+        assert_eq!(consonance("-11P", options), Some(Consonance::Perfect));
+        assert!(is_consonant("4P", options));
+        assert_eq!(consonance("4A", options), Some(Consonance::Dissonant));
+        assert_eq!(consonance("4d", options), Some(Consonance::Dissonant));
+        for i in all_intervals() {
+            let is_fourth = ["4P", "11P"].contains(&i.trim_start_matches('-'));
+            let expected = if is_fourth {
+                Some(Consonance::Perfect)
+            } else {
+                consonance(&i, default)
+            };
+            assert_eq!(consonance(&i, options), expected, "{i}");
+        }
+    }
+
+    #[test]
+    fn test_consonance_spelling_decides() {
+        let c = |i: &str| consonance(i, ConsonanceOptions::default()).unwrap();
+        use Consonance::*;
+        assert_eq!(c("4d"), Dissonant);
+        assert_eq!(c("3M"), Imperfect);
+        assert_eq!(c("5A"), Dissonant);
+        assert_eq!(c("6m"), Imperfect);
+        assert_eq!(c("2A"), Dissonant);
+        assert_eq!(c("3m"), Imperfect);
+        assert_eq!(c("7d"), Dissonant);
+        assert_eq!(c("6M"), Imperfect);
+        assert_eq!(c("8d"), Dissonant);
+        assert_eq!(c("1A"), Dissonant);
+    }
+
+    #[test]
+    fn test_consonance_other_notations() {
+        let c = |i: &str| consonance(i, ConsonanceOptions::default());
+        assert_eq!(c("P5"), Some(Consonance::Perfect));
+        assert_eq!(c("M10"), Some(Consonance::Imperfect));
+        assert_eq!(c("22P"), Some(Consonance::Perfect));
+        assert_eq!(c("17M"), Some(Consonance::Imperfect));
+        assert_eq!(c(&dist("C4", "F3")), Some(Consonance::Perfect));
+    }
+
+    #[test]
+    fn test_consonance_invalid() {
+        for i in ["", "blah", "3P"] {
+            assert_eq!(consonance(i, ConsonanceOptions::default()), None);
+            assert!(!is_consonant(i, ConsonanceOptions::default()));
+        }
+    }
+
+    #[test]
+    fn test_consonance_display() {
+        assert_eq!(Consonance::Perfect.to_string(), "perfect");
+        assert_eq!(Consonance::Imperfect.to_string(), "imperfect");
+        assert_eq!(Consonance::Dissonant.to_string(), "dissonant");
     }
 
     #[test]

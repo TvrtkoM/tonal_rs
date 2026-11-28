@@ -28,6 +28,9 @@ pub enum IntervalType {
 }
 
 /// The quality of an interval.
+///
+/// An interval can be augmented or diminished any number of times, up to
+/// [`u8::MAX`] (255 `A` or `d`). Longer runs are not valid intervals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Quality {
@@ -62,8 +65,12 @@ impl TryFrom<&str> for Quality {
             "M" => Quality::Major,
             "m" => Quality::Minor,
             "P" => Quality::Perfect,
-            s if s.chars().all(|c| c == 'd') && !s.is_empty() => Quality::Diminished(s.len() as u8),
-            s if s.chars().all(|c| c == 'A') && !s.is_empty() => Quality::Augmented(s.len() as u8),
+            s if !s.is_empty() && s.len() <= u8::MAX as usize && s.chars().all(|c| c == 'd') => {
+                Quality::Diminished(s.len() as u8)
+            }
+            s if !s.is_empty() && s.len() <= u8::MAX as usize && s.chars().all(|c| c == 'A') => {
+                Quality::Augmented(s.len() as u8)
+            }
             _ => {
                 return Err(TonalParseError {
                     entity: String::from("quality"),
@@ -98,6 +105,9 @@ impl Quality {
 
     /// The quality corresponding to an alteration for the given interval type.
     ///
+    /// The number of `A` or `d` is kept in a `u8`, so an alteration needing
+    /// more than [`u8::MAX`] of them doesn't fit and wraps around.
+    ///
     /// ```rust
     /// use tonal_rs::pitch_interval::{Quality, IntervalType};
     /// assert_eq!(Quality::from_alt(IntervalType::Majorable, -1), Quality::Minor);
@@ -124,6 +134,17 @@ impl Quality {
             };
             Quality::Diminished(count as u8)
         }
+    }
+
+    // Like `from_alt`, but `None` when the number of `A` or `d` doesn't fit
+    // in a `u8`.
+    fn checked_from_alt(ty: IntervalType, alt: i32) -> Option<Quality> {
+        let count = match ty {
+            _ if alt > 0 => alt,
+            IntervalType::Perfectable => -alt,
+            IntervalType::Majorable => -alt - 1,
+        };
+        (count <= u8::MAX as i32).then(|| Quality::from_alt(ty, alt))
     }
 }
 
@@ -253,11 +274,12 @@ pub fn interval(src: &str) -> Option<Interval> {
 impl TryFrom<&Pitch> for Interval {
     type Error = TonalParseError;
     fn try_from(p: &Pitch) -> Result<Self, Self::Error> {
-        let name = pitch_name(p);
-        interval(&name).ok_or(TonalParseError {
+        let error = |input: String| TonalParseError {
             entity: String::from("interval"),
-            input: name,
-        })
+            input,
+        };
+        let name = pitch_name(p).ok_or_else(|| error(p.to_string()))?;
+        interval(&name).ok_or_else(|| error(name))
     }
 }
 
@@ -327,10 +349,14 @@ fn parse(str: &str) -> Option<Interval> {
     if tok1.is_empty() || tok2.is_empty() {
         return None;
     }
-    // unwrap safe to use - strings are validated by regex already
-    let num = tok1.parse::<i32>().unwrap();
-    let q: Quality = tok2.as_str().try_into().unwrap();
-    let step = ((num.abs() - 1) % 7) as usize;
+    // the regex only lets digits through, but they may not fit in an i32
+    let num = tok1.parse::<i32>().ok()?;
+    if num == 0 {
+        return None;
+    }
+    // fails for more than u8::MAX `A` or `d`
+    let q: Quality = tok2.as_str().try_into().ok()?;
+    let step = ((num.checked_abs()? - 1) % 7) as usize;
     let typ = TYPES[step];
     if typ == IntervalType::Majorable && q == Quality::Perfect {
         return None;
@@ -351,6 +377,8 @@ fn parse(str: &str) -> Option<Interval> {
 
     let alt = q.to_alt(typ);
     let oct = (num.abs() - 1).div_euclid(7);
+    // the semitones (and so every other field) must fit in an i32
+    let _ = i32::try_from(12 * i64::from(oct) + 11 + i64::from(alt.abs())).ok()?;
     let semitones = semitones(step, alt, oct, Some(dir));
     let chroma = chroma(step, alt, Some(dir));
     let PitchCoordinates::Note(coord) = coordinates(step, alt, Some(oct), Some(dir)) else {
@@ -373,17 +401,16 @@ fn parse(str: &str) -> Option<Interval> {
     })
 }
 
-// interval name from pitch
-fn pitch_name(p: &Pitch) -> String {
+// interval name from pitch, or None without direction or when the quality
+// needs more than u8::MAX `A` or `d`
+fn pitch_name(p: &Pitch) -> Option<String> {
     let Pitch {
         step,
         alt,
         oct,
         dir,
     } = *p;
-    if dir.is_none() {
-        return String::new();
-    }
+    let dir = dir?;
     let oct = oct.unwrap_or(0);
     let calc_num = step as i32 + 1 + 7 * oct;
     let num = if calc_num == 0 {
@@ -391,23 +418,29 @@ fn pitch_name(p: &Pitch) -> String {
     } else {
         calc_num
     };
-    let dir = if let Some(d) = dir
-        && (d as i8) < 0
-    {
-        "-"
-    } else {
-        ""
-    };
+    let dir = if dir == Direction::Down { "-" } else { "" };
     let ty = TYPES[step];
-    format!("{}{}{}", dir, num, Quality::from_alt(ty, alt))
+    let q = Quality::checked_from_alt(ty, alt)?;
+    Some(format!("{}{}{}", dir, num, q))
 }
 
+// An interval `f` fifths away has an alteration of about `f / 7`.
+const MAX_FIFTHS: u32 = 7 * (u8::MAX as u32 + 2);
+const MAX_OCTAVES: u32 = i32::MAX as u32 / 8;
+
+/// The interval at `coord` (`(fifths, octaves)`), descending when it sounds
+/// lower or when `force_descending` is set.
 pub(crate) fn coord_to_interval(
     coord: &PitchCoordinates,
     force_descending: bool,
 ) -> Option<Interval> {
     let (f, o, _) = coord.into();
     let o = o.unwrap_or(0);
+    // Past these, the quality needs more than u8::MAX `A` or `d`, or the
+    // octaves overflow the arithmetic below.
+    if f.unsigned_abs() > MAX_FIFTHS || o.unsigned_abs() > MAX_OCTAVES {
+        return None;
+    }
     let is_descending = f * 7 + o * 12 < 0;
     let i_coord = if force_descending || is_descending {
         IntervalCoordinates(-f, -o, Direction::Down)
@@ -510,8 +543,40 @@ mod tests {
     }
 
     #[test]
+    fn test_rejects_malformed_intervals() {
+        for name in ["Pdd5", "MAA5", "garbageP5", "5Pgarbage"] {
+            assert!(interval(name).is_none(), "{name}");
+            assert_eq!(tokenize_interval(name), (String::new(), String::new()));
+        }
+    }
+
+    #[test]
+    fn test_rejects_interval_number_0() {
+        for name in ["0P", "0M", "-0A", "P0"] {
+            assert!(interval(name).is_none(), "{name}");
+        }
+        assert!(interval("1P").is_some());
+        assert!(interval("-1P").is_some());
+    }
+
+    #[test]
+    fn test_quality_run_limit() {
+        assert_eq!(
+            Quality::try_from("A".repeat(255).as_str()),
+            Ok(Quality::Augmented(255))
+        );
+        assert!(Quality::try_from("A".repeat(256).as_str()).is_err());
+        assert!(Quality::try_from("d".repeat(256).as_str()).is_err());
+        // an alteration that needs 256 `A` is not an interval
+        assert!(from_pitch(0, 256, Some(0), Some(Direction::Up)).is_none());
+        assert!(from_pitch(1, -257, Some(0), Some(Direction::Up)).is_none());
+        assert!(from_pitch(1, -256, Some(0), Some(Direction::Up)).is_some());
+    }
+
+    #[test]
     fn test_q() {
         assert_eq!(qs("1dd 1d 1P 1A 1AA"), ["dd", "d", "P", "A", "AA"]);
+        assert_eq!(qs("4AAAAA ddddd5 AAA5"), ["AAAAA", "ddddd", "AAA"]);
         assert_eq!(qs("2dd 2d 2m 2M 2A 2AA"), ["dd", "d", "m", "M", "A", "AA"]);
     }
 

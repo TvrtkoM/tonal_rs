@@ -305,6 +305,18 @@ mod tests {
         assert_eq!(tokenize_note("bb"), tok("B", "b", "", ""));
         assert_eq!(tokenize_note("##"), tok("", "##", "", ""));
         assert_eq!(tokenize_note(" |\n"), tok("", "", "", ""));
+        assert_eq!(tokenize_note("C-1"), tok("C", "", "-1", ""));
+    }
+
+    #[test]
+    fn test_name_has_the_octave_as_a_number() {
+        let names: Vec<String> = "C04 Eb004 F#09 C-0 B-00 C-01"
+            .split(' ')
+            .map(|n| note(n).unwrap().name)
+            .collect();
+        assert_eq!(names, ["C4", "Eb4", "F#9", "C0", "B0", "C-1"]);
+        assert_eq!(note("C04"), note("C4"));
+        assert_eq!(note("C-0"), note("C0"));
     }
 
     #[test]

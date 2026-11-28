@@ -617,6 +617,25 @@ mod tests {
     }
 
     #[test]
+    fn test_subset_and_superset_of_empty_and_equal_sets() {
+        let empty: &[&str] = &[];
+        assert!(!is_subset_of(empty)(&["C"][..]));
+        assert!(!is_superset_of(empty)(&["C"][..]));
+        assert!(is_subset_of(&["C", "E"][..])(empty));
+        assert!(!is_superset_of(&["C", "E"][..])(empty));
+        assert!(!is_subset_of(&["C", "E"][..])(&["C", "E"][..]));
+        assert!(!is_superset_of(&["C", "E"][..])(&["C", "E"][..]));
+    }
+
+    #[test]
+    fn test_get_from_a_number_that_is_not_a_set_number() {
+        assert!(get(4096).is_none());
+        assert!(get(-1).is_none());
+        assert_eq!(chroma(4096), "000000000000");
+        assert!(notes(-1).is_empty());
+    }
+
+    #[test]
     fn test_is_superset_of_with_chroma() {
         let is_superset = is_superset_of("101000000000");
         assert!(is_superset("101010101010"));

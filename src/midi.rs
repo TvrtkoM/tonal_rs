@@ -1,6 +1,7 @@
 //! MIDI conversions and pitch-class-set helpers.
 //!
-//! Convert between MIDI numbers, frequencies and note names ([`to_midi`],
+//! Check a MIDI number with [`is_midi`]. Convert between MIDI numbers,
+//! frequencies and note names ([`to_midi`],
 //! [`midi_to_freq`], [`freq_to_midi`], [`midi_to_note_name`]), and build
 //! pitch-class sets and scale/degree mappers from MIDI numbers or chroma
 //! strings ([`pcset`], [`pcset_nearest`], [`pcset_steps`], [`pcset_degrees`]).
@@ -25,10 +26,23 @@ impl ToMidi for i32 {
 impl ToMidi for &str {
     fn to_midi(&self) -> Option<i32> {
         match self.trim().parse::<f64>() {
-            Ok(n) => (0.0..=127.0).contains(&n).then_some(n as i32),
+            Ok(n) => is_midi(n).then_some(n as i32),
             _ => self.into_note().and_then(|n| n.midi),
         }
     }
+}
+
+/// Whether a number is a MIDI number: finite and from 0 to 127.
+///
+/// ```rust
+/// use tonal_rs::midi;
+/// assert!(midi::is_midi(100.0));
+/// assert!(midi::is_midi(0.0));
+/// assert!(!midi::is_midi(128.0));
+/// assert!(!midi::is_midi(f64::NAN));
+/// ```
+pub fn is_midi(n: f64) -> bool {
+    n.is_finite() && (0.0..=127.0).contains(&n)
 }
 
 /// Get the MIDI number of a note name or number.
@@ -173,7 +187,9 @@ pub fn pcset<T: ToPitchClassSet>(notes: T) -> Vec<i32> {
 /// Build a function mapping a MIDI number to the nearest MIDI number whose
 /// chroma is in the set.
 ///
-/// The returned function yields `None` for every input when the set is empty.
+/// Of two notes equally near (six semitones either way), the higher one is
+/// chosen. The returned function yields `None` for every input when the set
+/// is empty.
 ///
 /// ```rust
 /// use tonal_rs::midi;
@@ -184,18 +200,18 @@ pub fn pcset<T: ToPitchClassSet>(notes: T) -> Vec<i32> {
 pub fn pcset_nearest<T: ToPitchClassSet>(notes: T) -> impl Fn(i32) -> Option<i32> {
     let set = notes.to_pitch_class_set();
     move |midi: i32| -> Option<i32> {
-        let ch = chroma(midi);
-        for i in 0..12 {
-            let ch_up = (ch + i) % 12;
-            let ch_down = (ch - i).rem_euclid(12);
-            if set.contains(&ch_up) {
-                return Some(midi + i);
-            }
-            if set.contains(&ch_down) {
-                return Some(midi - i);
-            }
-        }
-        None
+        // for each pitch class, the closest note with it (6 semitones away
+        // goes up), keeping the closest of all and the higher on a tie
+        set.iter()
+            .map(|&pc| pc + 12 * (midi - pc + 6).div_euclid(12))
+            .reduce(|nearest, note| {
+                let (d, n) = ((note - midi).abs(), (nearest - midi).abs());
+                if d < n || (d == n && note > nearest) {
+                    note
+                } else {
+                    nearest
+                }
+            })
     }
 }
 
@@ -262,6 +278,61 @@ mod tests {
             .map(|&m| midi_to_note_name(m, options))
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    #[test]
+    fn test_is_midi() {
+        assert!(is_midi(100.0));
+        assert!(is_midi(0.0));
+        assert!(is_midi(127.0));
+        assert!(!is_midi(-1.0));
+        assert!(!is_midi(127.5));
+        assert!(!is_midi(f64::NAN));
+        assert!(!is_midi(f64::INFINITY));
+    }
+
+    #[test]
+    fn test_to_midi_empty_strings() {
+        assert_eq!(to_midi(""), None);
+        assert_eq!(to_midi(" "), None);
+    }
+
+    #[test]
+    fn test_midi_to_note_name_negative() {
+        assert_eq!(midi_to_note_name(-1, None), "B-2");
+        let sharps = ToNoteNameOptions {
+            sharps: Some(true),
+            pitch_class: None,
+        };
+        assert_eq!(midi_to_note_name(-1, Some(sharps)), "B-2");
+        let pc = ToNoteNameOptions {
+            sharps: None,
+            pitch_class: Some(true),
+        };
+        assert_eq!(midi_to_note_name(-4, Some(pc)), "Ab");
+        assert_eq!(midi_to_note_name(-12, None), "C-2");
+        assert_eq!(midi_to_note_name(-13, None), "B-3");
+    }
+
+    #[test]
+    fn test_chroma() {
+        let chromas: Vec<i32> = [60, 61, 72, 0, 11, -1, -4, -12, -13].map(chroma).to_vec();
+        assert_eq!(chromas, [0, 1, 0, 0, 11, 11, 8, 0, 11]);
+    }
+
+    #[test]
+    fn test_pcset_from_negative_midi() {
+        assert_eq!(pcset(&[-1, -12, -8, 4][..]), [0, 4, 11]);
+    }
+
+    #[test]
+    fn test_pcset_nearest_below_midi_0() {
+        let nearest = pcset_nearest(&[2][..]);
+        let out: Vec<Option<i32>> = [-1, -10, -11, -12, -13].map(&nearest).to_vec();
+        assert_eq!(out, [2, -10, -10, -10, -10].map(Some));
+        let nearest = pcset_nearest(&[0, 7][..]);
+        let out: Vec<Option<i32>> = (-12..=-7).map(&nearest).collect();
+        assert_eq!(out, [-12, -12, -12, -12, -5, -5].map(Some));
     }
 
     #[test]

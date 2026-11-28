@@ -440,6 +440,248 @@ pub fn enharmonic(note: &str, dest: Option<&str>) -> String {
     format!("{}{}", dest.pc, dest_oct)
 }
 
+/// Options for [`fold`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FoldOptions {
+    /// Move each note on its own instead of the whole figure. Default
+    /// `false`.
+    pub each: bool,
+}
+
+// The octave moves that put the notes from `lowest` to `highest` (heights)
+// in `[low, high]`, as `(from, to)`; there are none if `from > to`.
+fn octaves_into(low: i32, high: i32, lowest: i32, highest: i32) -> (i32, i32) {
+    (
+        -(lowest - low).div_euclid(12),
+        (high - highest).div_euclid(12),
+    )
+}
+
+// The move of fewest octaves in `[from, to]`.
+fn fewest(from: i32, to: i32) -> i32 {
+    if from > 0 {
+        from
+    } else if to < 0 {
+        to
+    } else {
+        0
+    }
+}
+
+/// Move notes by octaves into a range of notes, `(low, high)` (both
+/// included), keeping their spelling.
+///
+/// By default the whole figure moves together, so it keeps its shape: it
+/// moves by the fewest octaves that put every note in the range, and doesn't
+/// move if it's already there. A figure too wide for the range has its lowest
+/// note put in the lowest octave at or above `low`. With
+/// [`FoldOptions::each`], each note moves on its own by the fewest octaves
+/// that put it in the range. In a range under an octave a note may have no
+/// octave there: it goes to the octave nearest the range (ties go up).
+///
+/// A pitch class has no octave to keep, so it goes on its own to the lowest
+/// octave at or above `low` (or, in a range under an octave, to the octave
+/// nearest the range), in either mode.
+///
+/// Returns an empty vector if `notes` is empty or holds an invalid note, or
+/// if the range isn't two notes with octave from low to high.
+///
+/// ```rust
+/// use tonal_rs::note::{self, FoldOptions};
+/// let notes = ["C2", "E2", "G2", "Bb2"];
+/// assert_eq!(
+///     note::fold(&notes, ("E2", "G3"), FoldOptions::default()),
+///     ["C3", "E3", "G3", "Bb3"]
+/// );
+/// assert_eq!(
+///     note::fold(&notes, ("E2", "G3"), FoldOptions { each: true }),
+///     ["C3", "E2", "G2", "Bb2"]
+/// );
+/// assert_eq!(
+///     note::fold(&["D", "G", "C"], ("E2", "D3"), FoldOptions::default()),
+///     ["D3", "G2", "C3"]
+/// );
+/// ```
+pub fn fold(notes: &[&str], range: (&str, &str), options: FoldOptions) -> Vec<String> {
+    if notes.is_empty() {
+        return Vec::new();
+    }
+    let (Some(low), Some(high)) = (get(range.0), get(range.1)) else {
+        return Vec::new();
+    };
+    let (Some(low_oct), Some(_)) = (low.oct, high.oct) else {
+        return Vec::new();
+    };
+    if low.height > high.height {
+        return Vec::new();
+    }
+    let Some(list) = notes.iter().map(|n| get(n)).collect::<Option<Vec<_>>>() else {
+        return Vec::new();
+    };
+
+    let move_by = |n: &Note, octaves: i32| {
+        if octaves == 0 {
+            n.name.clone()
+        } else {
+            transpose_octaves(&n.name, octaves)
+        }
+    };
+    // one note on its own, by the fewest octaves
+    let fold_note = |n: &Note| {
+        let (from, to) = octaves_into(low.height, high.height, n.height, n.height);
+        if from <= to {
+            return move_by(n, fewest(from, to));
+        }
+        // no octave in the range: the nearest one, below or above it
+        let below = low.height - (n.height + 12 * (from - 1));
+        let above = n.height + 12 * from - high.height;
+        move_by(n, if above <= below { from } else { from - 1 })
+    };
+    // a pitch class starts in the octave of `low`, so the fewest octaves from
+    // there is the lowest octave at or above it
+    let fold_pitch_class = |n: &Note| {
+        get(&format!("{}{}", n.pc, low_oct))
+            .map(|n| fold_note(&n))
+            .unwrap_or_default()
+    };
+
+    if options.each {
+        return list
+            .iter()
+            .map(|n| {
+                if n.oct.is_some() {
+                    fold_note(n)
+                } else {
+                    fold_pitch_class(n)
+                }
+            })
+            .collect();
+    }
+    let heights = list.iter().filter(|n| n.oct.is_some()).map(|n| n.height);
+    let (from, to) = match (heights.clone().min(), heights.max()) {
+        (Some(lowest), Some(highest)) => octaves_into(low.height, high.height, lowest, highest),
+        _ => (0, 0),
+    };
+    let octaves = if from <= to { fewest(from, to) } else { from };
+    list.iter()
+        .map(|n| {
+            if n.oct.is_some() {
+                move_by(n, octaves)
+            } else {
+                fold_pitch_class(n)
+            }
+        })
+        .collect()
+}
+
+/// Where [`nearest`] looks for the note, relative to the reference.
+///
+/// Its `Display` prints tonal's string (`"nearest"`, `"up"` or `"down"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum NearestDirection {
+    /// The nearest octave, either way. A tritone either way goes up, and the
+    /// reference's own pitch class stays in its octave.
+    #[default]
+    Nearest,
+    /// The nearest octave strictly above the reference.
+    Up,
+    /// The nearest octave strictly below the reference.
+    Down,
+}
+
+impl std::fmt::Display for NearestDirection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NearestDirection::Nearest => "nearest",
+            NearestDirection::Up => "up",
+            NearestDirection::Down => "down",
+        })
+    }
+}
+
+/// Options for [`nearest`].
+#[derive(Debug, Clone, Default)]
+pub struct NearestOptions {
+    /// Where to look, relative to the reference. Default
+    /// [`NearestDirection::Nearest`].
+    pub direction: NearestDirection,
+    /// The lowest and highest notes the result can be (both included).
+    pub range: Option<(String, String)>,
+}
+
+/// Place a note near another: the octave of a note (or pitch class) nearest
+/// a reference note, keeping its spelling. For a line built one note at a
+/// time, where each note goes near the one before.
+///
+/// See [`NearestDirection`] for the directions. With a `range`, the result is
+/// in `[low, high]`: when the direction has no octave in the range, the
+/// nearest octave in the range is used instead, so a line turns around at the
+/// edges; when the range has no octave of the note, the result is empty.
+///
+/// Only the pitch class of the note counts (`"Eb4"` is placed like `"Eb"`).
+/// Returns an empty string if the note isn't valid, the reference has no
+/// octave, or the range isn't two notes with octave from low to high.
+///
+/// ```rust
+/// use tonal_rs::note::{self, NearestDirection, NearestOptions};
+/// assert_eq!(note::nearest("Eb", "C3", NearestOptions::default()), "Eb3");
+/// assert_eq!(note::nearest("A", "C3", NearestOptions::default()), "A2");
+/// let up = NearestOptions { direction: NearestDirection::Up, ..Default::default() };
+/// assert_eq!(note::nearest("A", "C3", up.clone()), "A3");
+/// assert_eq!(note::nearest("C", "C3", up), "C4");
+/// let down_in_range = NearestOptions {
+///     direction: NearestDirection::Down,
+///     range: Some(("E1".into(), "G3".into())),
+/// };
+/// assert_eq!(note::nearest("D", "F1", down_in_range), "D2");
+/// ```
+pub fn nearest(note: &str, reference: &str, options: NearestOptions) -> String {
+    let (Some(n), Some(reference)) = (get(note), get(reference)) else {
+        return String::new();
+    };
+    let Some(ref_oct) = reference.oct else {
+        return String::new();
+    };
+    let (mut low, mut high) = (i32::MIN, i32::MAX);
+    // two octaves either side: a spelling like B#2 or Cb3 crosses the octave
+    let mut octaves = (ref_oct - 2, ref_oct + 2);
+    if let Some((l, h)) = &options.range {
+        let (Some(l), Some(h)) = (get(l), get(h)) else {
+            return String::new();
+        };
+        let (Some(l_oct), Some(h_oct)) = (l.oct, h.oct) else {
+            return String::new();
+        };
+        if l.height > h.height {
+            return String::new();
+        }
+        (low, high) = (l.height, h.height);
+        octaves = (ref_oct.min(l_oct) - 2, ref_oct.max(h_oct) + 2);
+    }
+    // every octave of the note in the range, from low to high
+    let candidates: Vec<Note> = (octaves.0..=octaves.1)
+        .filter_map(|oct| get(&format!("{}{}", n.pc, oct)))
+        .filter(|c| (low..=high).contains(&c.height))
+        .collect();
+    let dist = |c: &Note| c.height - reference.height;
+    let towards = match options.direction {
+        NearestDirection::Up => candidates.iter().find(|c| dist(c) > 0),
+        NearestDirection::Down => candidates.iter().rev().find(|c| dist(c) < 0),
+        NearestDirection::Nearest => None,
+    };
+    let chosen = towards.or_else(|| {
+        candidates.iter().reduce(|best, c| {
+            let (d, b) = (dist(c).abs(), dist(best).abs());
+            if d < b || (d == b && dist(c) > 0) {
+                c
+            } else {
+                best
+            }
+        })
+    });
+    chosen.map(|c| c.name.clone()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -539,6 +781,191 @@ mod tests {
             sorted_uniq_names(&words("a b c2 1p p2 c2 b c c3")),
             words("C A B C2 C3")
         );
+    }
+
+    fn fold_all(notes: &str, range: (&str, &str)) -> Vec<String> {
+        fold(&words(notes), range, FoldOptions::default())
+    }
+
+    fn fold_each(notes: &str, range: (&str, &str)) -> Vec<String> {
+        fold(&words(notes), range, FoldOptions { each: true })
+    }
+
+    #[test]
+    fn test_fold_the_whole_figure() {
+        assert_eq!(
+            fold_all("C2 E2 G2 Bb2", ("E2", "G3")),
+            words("C3 E3 G3 Bb3")
+        );
+        assert_eq!(fold_all("C5 E5 G5", ("C3", "C5")), words("C4 E4 G4"));
+        // already in the range: it doesn't move
+        assert_eq!(fold_all("E3 G3", ("C3", "C5")), words("E3 G3"));
+        // the fewest octaves
+        assert_eq!(fold_all("C1 E1", ("C3", "C6")), words("C3 E3"));
+        assert_eq!(fold_all("C7 E7", ("C3", "C6")), words("C5 E5"));
+        // too wide: the lowest note in the lowest octave at or above low
+        assert_eq!(fold_all("C2 E4", ("E2", "G3")), words("C3 E5"));
+        // the spelling is kept
+        assert_eq!(fold_all("Cb1 E#1", ("C2", "C4")), words("Cb3 E#3"));
+    }
+
+    #[test]
+    fn test_fold_each_note() {
+        assert_eq!(
+            fold_each("C2 E2 G2 Bb2", ("E2", "G3")),
+            words("C3 E2 G2 Bb2")
+        );
+        assert_eq!(fold_each("C1 G5 E3", ("C3", "C4")), words("C3 G3 E3"));
+        // a range under an octave: the octave nearest the range
+        assert_eq!(fold_each("C4 F#4 A4", ("D4", "G4")), words("C4 F#4 A4"));
+        assert_eq!(fold_each("C5 A2", ("D4", "G4")), words("C4 A4"));
+        // a tie goes up
+        assert_eq!(fold_each("C4", ("D4", "Bb4")), ["C5"]);
+        // each: false is the whole figure
+        assert_eq!(fold_all("C2 E2", ("E2", "G3")), words("C3 E3"));
+    }
+
+    #[test]
+    fn test_fold_pitch_classes() {
+        // the lowest octave at or above low
+        assert_eq!(fold_all("D G C", ("E2", "D3")), words("D3 G2 C3"));
+        assert_eq!(fold_all("E", ("E2", "D3")), ["E2"]);
+        assert_eq!(fold_each("Cb F#", ("C3", "C5")), words("Cb4 F#3"));
+        // a range under an octave: the nearest octave (ties go up)
+        assert_eq!(fold_all("C A", ("D4", "G4")), words("C4 A4"));
+        // with notes: the notes move together, the pitch classes on their own
+        assert_eq!(fold_all("C2 E2 G", ("E2", "G3")), words("C3 E3 G2"));
+        assert_eq!(fold_each("C2 E2 G", ("E2", "G3")), words("C3 E2 G2"));
+    }
+
+    #[test]
+    fn test_fold_invalid() {
+        let default = FoldOptions::default();
+        assert!(fold(&[], ("C3", "C4"), default).is_empty());
+        assert!(fold(&["x"], ("C3", "C4"), default).is_empty());
+        assert!(fold(&["C4", "x"], ("C3", "C4"), default).is_empty());
+        assert!(fold(&["C4"], ("C4", "C3"), default).is_empty());
+        assert!(fold(&["C4"], ("C", "C4"), default).is_empty());
+        assert!(fold(&["C4"], ("C3", "x"), default).is_empty());
+        assert_eq!(fold(&["C4"], ("C3", "C5"), default), ["C4"]);
+    }
+
+    fn near(note: &str, reference: &str) -> String {
+        nearest(note, reference, NearestOptions::default())
+    }
+
+    fn near_dir(note: &str, reference: &str, direction: NearestDirection) -> String {
+        let options = NearestOptions {
+            direction,
+            ..Default::default()
+        };
+        nearest(note, reference, options)
+    }
+
+    fn near_in(
+        note: &str,
+        reference: &str,
+        range: (&str, &str),
+        direction: NearestDirection,
+    ) -> String {
+        let options = NearestOptions {
+            direction,
+            range: Some((range.0.into(), range.1.into())),
+        };
+        nearest(note, reference, options)
+    }
+
+    #[test]
+    fn test_nearest_octave() {
+        assert_eq!(near("Eb", "C3"), "Eb3");
+        assert_eq!(near("A", "C3"), "A2");
+        assert_eq!(near("C", "C3"), "C3");
+        // a tritone either way goes up
+        assert_eq!(near("F#", "C3"), "F#3");
+        assert_eq!(near("Gb", "C3"), "Gb3");
+    }
+
+    #[test]
+    fn test_nearest_up_and_down_are_strict() {
+        use NearestDirection::*;
+        assert_eq!(near_dir("A", "C3", Up), "A3");
+        assert_eq!(near_dir("E", "C3", Down), "E2");
+        assert_eq!(near_dir("C", "C3", Up), "C4");
+        assert_eq!(near_dir("C", "C3", Down), "C2");
+    }
+
+    #[test]
+    fn test_nearest_keeps_the_spelling() {
+        assert_eq!(near("Eb4", "C3"), "Eb3");
+        assert_eq!(near("D#", "C3"), "D#3");
+        assert_eq!(near("Cb", "C3"), "Cb3");
+        assert_eq!(near("B#", "C3"), "B#2");
+        assert_eq!(near("Fx", "E3"), "F##3");
+    }
+
+    #[test]
+    fn test_nearest_in_a_range() {
+        use NearestDirection::*;
+        assert_eq!(near_in("G", "F1", ("E1", "G3"), Nearest), "G1");
+        // no D below F1 in the range: the nearest in the range
+        assert_eq!(near_in("D", "F1", ("E1", "G3"), Down), "D2");
+        assert_eq!(near_in("A", "F3", ("E1", "G3"), Up), "A2");
+        assert_eq!(near_in("E", "C3", ("E5", "G6"), Nearest), "E5");
+        // ends included
+        assert_eq!(near_in("E", "F1", ("E1", "G3"), Nearest), "E1");
+        // no octave of the note in the range
+        assert_eq!(near_in("C", "C3", ("D3", "E3"), Nearest), "");
+    }
+
+    #[test]
+    fn test_nearest_line() {
+        let mut line = vec![String::from("C3")];
+        for pc in ["E", "G", "B", "D", "F", "A"] {
+            let next = near(pc, line.last().unwrap());
+            line.push(next);
+        }
+        assert_eq!(line, words("C3 E3 G3 B3 D4 F4 A4"));
+    }
+
+    #[test]
+    fn test_nearest_every_pitch_class_from_every_reference() {
+        let height = |n: &str| get(n).unwrap().height;
+        let pcs = words("C C# Db D D# Eb E F F# Gb G G# Ab A A# Bb B Cb B# E# Fb");
+        for reference in words("C3 C#3 Eb3 F#3 G3 B2 Cb3 B#2 A1") {
+            let r = height(reference);
+            for pc in &pcs {
+                let near = near(pc, reference);
+                let up = near_dir(pc, reference, NearestDirection::Up);
+                let down = near_dir(pc, reference, NearestDirection::Down);
+                for result in [&near, &up, &down] {
+                    assert_eq!(pitch_class(result.as_str()), *pc, "{pc} near {reference}");
+                }
+                let d = height(&near) - r;
+                assert!(-6 < d && d <= 6, "{pc} near {reference}: {near}");
+                assert!((1..=12).contains(&(height(&up) - r)), "{pc} up {reference}");
+                assert!(
+                    (1..=12).contains(&(r - height(&down))),
+                    "{pc} down {reference}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_nearest_invalid() {
+        assert_eq!(near("X", "C3"), "");
+        assert_eq!(near("C", "C"), "");
+        assert_eq!(near("C", "X"), "");
+        use NearestDirection::*;
+        assert_eq!(near_in("C", "C3", ("C4", "C3"), Nearest), "");
+        assert_eq!(near_in("C", "C3", ("C", "C4"), Nearest), "");
+    }
+
+    #[test]
+    fn test_nearest_direction_display() {
+        assert_eq!(NearestDirection::Nearest.to_string(), "nearest");
+        assert_eq!(NearestDirection::Up.to_string(), "up");
+        assert_eq!(NearestDirection::Down.to_string(), "down");
     }
 
     #[test]

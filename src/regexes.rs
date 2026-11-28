@@ -26,9 +26,8 @@ pub(crate) static TIME_SIGNATURE: LazyLock<Regex> =
 ///
 /// - group 1-2: tonal notation (number then quality)
 /// - group 3-4: shorthand notation (quality then number)
-pub(crate) static INTERVAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:([-+]?\d+)(d{1,4}|m|M|P|A{1,4})|(AA|A|P|M|m|d|dd)([-+]?\d+))$").unwrap()
-});
+pub(crate) static INTERVAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:([-+]?\d+)(d+|m|M|P|A+)|(A+|P|M|m|d+)([-+]?\d+))$").unwrap());
 
 /// Tokenizes an ABC note into `(accidental, letter, octave)`.
 pub(crate) static ABC: LazyLock<Regex> =

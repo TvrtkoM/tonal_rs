@@ -1,6 +1,6 @@
 [package]
 name = "tonal_rs"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "A music theory library — a Rust port of tonaljs. Manipulate notes, intervals, chords, scales, modes and keys."
 license = "MIT"
