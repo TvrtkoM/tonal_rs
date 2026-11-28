@@ -4,10 +4,10 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), for results as well
-as for the Rust API: a minor version only adds items and accepts input that used to be invalid,
-and a patch version only fixes panics and wrong results nobody could rely on. Anything that
-changes a valid result (a spelling, a chord name, a ranking) or removes or changes an item waits
-for the next major version.
+as for the Rust API. A minor version only adds or deprecates items and accepts input that used
+to be invalid; a patch version only fixes panics. Anything that changes a valid result (a
+spelling, a chord name, a ranking, a bug fix included) or removes or changes an item waits for
+the next major version.
 
 ## [Unreleased]
 
