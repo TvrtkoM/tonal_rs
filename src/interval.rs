@@ -4,10 +4,17 @@
 //! fifth) or `"3M"` (major third). Use [`get`] for all properties, the
 //! shorthand accessors for individual ones, and [`add`]/[`subtract`] for
 //! interval arithmetic.
+//!
+//! Interval arithmetic follows the letters: the letter steps of the result
+//! decide its number and direction, even when the sound goes the other way
+//! (`subtract("2d", "1A")` is `2dd`). Only a unison takes its direction from
+//! the sound (`subtract("1P", "1A")` is `-1A`).
 
 use crate::{
-    pitch::{NoteCoordinates, Pitch, PitchCoordinates},
-    pitch_interval::{IntervalType, IntoInterval, Quality, coord_to_interval},
+    pitch::{Direction, NoteCoordinates, Pitch, PitchCoordinates},
+    pitch_interval::{
+        IntervalType, IntoInterval, Quality, coord_to_interval, pitch_class_interval,
+    },
 };
 
 const INTERVALS: [&str; 7] = ["1P", "2M", "3M", "4P", "5P", "6m", "7m"];
@@ -79,28 +86,46 @@ pub fn num(name: &str) -> Option<i32> {
     name.into_interval().map(|i| i.num)
 }
 
-/// Simplify an interval, reducing it below an octave.
+/// Simplify an interval, reducing it to an octave or less and keeping its
+/// direction.
+///
+/// An octave stays an octave, however many octaves it spans: only a unison
+/// simplifies to a unison.
 ///
 /// ```rust
 /// use tonal_rs::interval;
 /// assert_eq!(interval::simplify("9M").as_deref(), Some("2M"));
 /// assert_eq!(interval::simplify("2M").as_deref(), Some("2M"));
+/// assert_eq!(interval::simplify("15P").as_deref(), Some("8P"));
+/// assert_eq!(interval::simplify("-9M").as_deref(), Some("-2M"));
 /// ```
 pub fn simplify(name: &str) -> Option<String> {
     name.into_interval().map(|i| format!("{}{}", i.simple, i.q))
 }
 
-/// Get the inversion of an interval.
+/// Get the inversion of an interval: the interval that completes it to an
+/// octave, keeping its direction.
+///
+/// Compound intervals are simplified first. A unison inverts to an octave and
+/// an octave to a unison.
 ///
 /// ```rust
 /// use tonal_rs::interval;
 /// assert_eq!(interval::invert("3M").as_deref(), Some("6m"));
 /// assert_eq!(interval::invert("2m").as_deref(), Some("7M"));
+/// assert_eq!(interval::invert("1P").as_deref(), Some("8P"));
+/// assert_eq!(interval::invert("9M").as_deref(), Some("7m"));
+/// assert_eq!(interval::invert("-10m").as_deref(), Some("-6M"));
 /// ```
 pub fn invert(name: &str) -> Option<String> {
     let i = name.into_interval()?;
 
-    let step = (7 - i.step).rem_euclid(7);
+    let inverted = 9 - i.simple.abs();
+    let (step, oct) = if inverted == 8 {
+        (0, 1)
+    } else {
+        ((inverted - 1) as usize, 0)
+    };
     let alt = if i.kind == IntervalType::Perfectable {
         -i.alt
     } else {
@@ -110,12 +135,84 @@ pub fn invert(name: &str) -> Option<String> {
     let res = Pitch {
         step,
         alt,
-        oct: Some(i.oct),
+        oct: Some(oct),
         dir: Some(i.dir),
     }
     .into_interval()?;
 
     Some(res.name)
+}
+
+/// Get the interval between the pitch classes of an interval: a simple
+/// interval, ascending by letter, as the distance between two pitch classes.
+///
+/// ```rust
+/// use tonal_rs::interval;
+/// assert_eq!(interval::pitch_class("10M").as_deref(), Some("3M"));
+/// assert_eq!(interval::pitch_class("-3M").as_deref(), Some("6m"));
+/// assert_eq!(interval::pitch_class("-1A").as_deref(), Some("1d"));
+/// assert_eq!(interval::pitch_class("x"), None);
+/// ```
+pub fn pitch_class(name: &str) -> Option<String> {
+    let i = name.into_interval()?;
+    Some(pitch_class_interval(i.coord.0)?.name)
+}
+
+/// Get the interval that goes the same way in the opposite direction.
+///
+/// A unison is named in the direction of its sound: `1d` (one semitone down)
+/// negates to `1A`.
+///
+/// ```rust
+/// use tonal_rs::interval;
+/// assert_eq!(interval::negate("3M").as_deref(), Some("-3M"));
+/// assert_eq!(interval::negate("-15P").as_deref(), Some("15P"));
+/// assert_eq!(interval::negate("1A").as_deref(), Some("-1A"));
+/// assert_eq!(interval::negate("x"), None);
+/// ```
+pub fn negate(name: &str) -> Option<String> {
+    multiply(name, -1)
+}
+
+/// Get the ascending form of an interval: the interval itself, or its
+/// negation if it descends.
+///
+/// A unison is named by its sound, so `1d` (one semitone down) is `1A`.
+///
+/// ```rust
+/// use tonal_rs::interval;
+/// assert_eq!(interval::abs("-3M").as_deref(), Some("3M"));
+/// assert_eq!(interval::abs("9m").as_deref(), Some("9m"));
+/// assert_eq!(interval::abs("1d").as_deref(), Some("1A"));
+/// assert_eq!(interval::abs("x"), None);
+/// ```
+pub fn abs(name: &str) -> Option<String> {
+    let i = name.into_interval()?;
+    let named = coord_to_interval(&PitchCoordinates::Note(i.coord), false)?;
+    if named.dir == Direction::Down {
+        negate(&named.name)
+    } else {
+        Some(named.name)
+    }
+}
+
+/// Multiply an interval: add it to itself `times` times (a negative `times`
+/// goes the other way).
+///
+/// Returns `None` for an invalid interval, or when the result is too large to
+/// represent.
+///
+/// ```rust
+/// use tonal_rs::interval;
+/// assert_eq!(interval::multiply("5P", 2).as_deref(), Some("9M"));
+/// assert_eq!(interval::multiply("2M", 3).as_deref(), Some("4A"));
+/// assert_eq!(interval::multiply("3M", -2).as_deref(), Some("-5A"));
+/// assert_eq!(interval::multiply("5P", 0).as_deref(), Some("1P"));
+/// ```
+pub fn multiply(name: &str, times: i32) -> Option<String> {
+    let NoteCoordinates(fifths, octs) = name.into_interval()?.coord;
+    let coord = NoteCoordinates(fifths.checked_mul(times)?, octs.checked_mul(times)?);
+    Some(coord_to_interval(&PitchCoordinates::Note(coord), false)?.name)
 }
 
 /// How consonant an interval is, by its textbook category.
@@ -351,7 +448,7 @@ mod tests {
         );
         assert_eq!(
             map_str("1d 1P 1A 8d 8P 8A 15d 15P 15A", simplify),
-            ["1d", "1P", "1A", "8d", "8P", "8A", "1d", "1P", "1A"]
+            ["1d", "1P", "1A", "8d", "8P", "8A", "8d", "8P", "8A"]
         );
         assert_eq!(
             map_str("-1P -2M -3M -4P -5P -6M -7M", simplify),
@@ -361,30 +458,95 @@ mod tests {
             map_str("-8P -9M -10M -11P -12P -13M -14M", simplify),
             ["-8P", "-2M", "-3M", "-4P", "-5P", "-6M", "-7M"]
         );
+        // an octave stays an octave, however many octaves it spans
+        assert_eq!(
+            map_str("15P 22P 29P -15P -22P", simplify),
+            ["8P", "8P", "8P", "-8P", "-8P"]
+        );
+        assert_eq!(simplify("x"), None);
     }
 
     #[test]
     fn test_invert_intervals() {
         assert_eq!(
-            map_str("1P 2M 3M 4P 5P 6M 7M", invert),
-            ["1P", "7m", "6m", "5P", "4P", "3m", "2m"]
+            map_str("1P 2M 3M 4P 5P 6M 7M 8P", invert),
+            ["8P", "7m", "6m", "5P", "4P", "3m", "2m", "1P"]
         );
         assert_eq!(
-            map_str("1d 2m 3m 4d 5d 6m 7m", invert),
-            ["1A", "7M", "6M", "5A", "4A", "3M", "2M"]
+            map_str("1d 2m 3m 4d 5d 6m 7m 8d", invert),
+            ["8A", "7M", "6M", "5A", "4A", "3M", "2M", "1A"]
         );
         assert_eq!(
-            map_str("1A 2A 3A 4A 5A 6A 7A", invert),
-            ["1d", "7d", "6d", "5d", "4d", "3d", "2d"]
+            map_str("1A 2A 3A 4A 5A 6A 7A 8A", invert),
+            ["8d", "7d", "6d", "5d", "4d", "3d", "2d", "1d"]
         );
         assert_eq!(
-            map_str("-1P -2M -3M -4P -5P -6M -7M", invert),
-            ["-1P", "-7m", "-6m", "-5P", "-4P", "-3m", "-2m"]
+            map_str("-1P -2M -3M -4P -5P -6M -7M -8P", invert),
+            ["-8P", "-7m", "-6m", "-5P", "-4P", "-3m", "-2m", "-1P"]
+        );
+        // compound intervals are simplified first
+        assert_eq!(
+            map_str("9M 10M 11P 12P 13M 14M 15P", invert),
+            ["7m", "6m", "5P", "4P", "3m", "2m", "1P"]
+        );
+        assert_eq!(map_str("-9M -10m 16A", invert), ["-7m", "-6M", "7d"]);
+        assert_eq!(invert("x"), None);
+    }
+
+    #[test]
+    fn test_pitch_class() {
+        assert_eq!(
+            map_str("1P 3M 8P 10M 15P 17M", pitch_class),
+            ["1P", "3M", "1P", "3M", "1P", "3M"]
         );
         assert_eq!(
-            map_str("8P 9M 10M 11P 12P 13M 14M", invert),
-            ["8P", "14m", "13m", "12P", "11P", "10m", "9m"]
+            map_str("-2M -3M -5P -8P -10m", pitch_class),
+            ["7m", "6m", "4P", "1P", "6M"]
         );
+        // ascending by letter, like the distance between pitch classes
+        assert_eq!(
+            map_str("1A 1d -1A 8d 2dd", pitch_class),
+            ["1A", "1d", "1d", "1d", "2dd"]
+        );
+        assert_eq!(pitch_class("x"), None);
+    }
+
+    #[test]
+    fn test_negate() {
+        assert_eq!(
+            map_str("1P 3M -3M 9m -15P", negate),
+            ["1P", "-3M", "3M", "-9m", "15P"]
+        );
+        // a unison is named in the direction of the sound
+        assert_eq!(map_str("1A -1A 1d", negate), ["-1A", "1A", "1A"]);
+        assert_eq!(negate("x"), None);
+    }
+
+    #[test]
+    fn test_abs() {
+        assert_eq!(
+            map_str("1P 3M -3M -9m 2dd", abs),
+            ["1P", "3M", "3M", "9m", "2dd"]
+        );
+        // "1d" is one semitone down, like "-1A"
+        assert_eq!(map_str("1A -1A 1d", abs), ["1A", "1A", "1A"]);
+        assert_eq!(abs("x"), None);
+    }
+
+    #[test]
+    fn test_multiply() {
+        let fifths: Vec<String> = (0..5).map(|n| multiply("5P", n).unwrap()).collect();
+        assert_eq!(fifths, ["1P", "5P", "9M", "13M", "17M"]);
+        assert_eq!(multiply("2M", 3).as_deref(), Some("4A"));
+        assert_eq!(multiply("3M", 3).as_deref(), Some("7A"));
+        assert_eq!(multiply("3m", 4).as_deref(), Some("9d"));
+        assert_eq!(multiply("3M", -2).as_deref(), Some("-5A"));
+        assert_eq!(multiply("-3M", -2).as_deref(), Some("5A"));
+        assert_eq!(multiply("1A", 5).as_deref(), Some("1AAAAA"));
+        assert_eq!(multiply("x", 2), None);
+        // too large to represent
+        assert_eq!(multiply("5P", i32::MAX), None);
+        assert_eq!(multiply("1A", 300), None);
     }
 
     #[test]
@@ -403,6 +565,7 @@ mod tests {
         assert_eq!(add(&a254, "1A"), Some(format!("1{}", "A".repeat(255))));
         assert_eq!(add(&a254, "1AA"), None);
         assert_eq!(transpose_fifths("5P", i32::MAX), None);
+        assert_eq!(multiply("1000000000P", 2), None);
     }
 
     #[test]
@@ -451,6 +614,20 @@ mod tests {
         assert_eq!(subtract("3M", "5P"), Some("-3m".to_string()));
         let subs: Vec<String> = names().iter().map(|n| subtract("5P", n).unwrap()).collect();
         assert_eq!(subs, ["5P", "4P", "3m", "2M", "1P", "-2m", "-3m"]);
+    }
+
+    #[test]
+    fn test_letters_decide_the_direction() {
+        assert_eq!(subtract("2d", "1A").as_deref(), Some("2dd"));
+        assert_eq!(subtract("2m", "1AA").as_deref(), Some("2dd"));
+        assert_eq!(subtract("-2d", "-1A").as_deref(), Some("-2dd"));
+        assert_eq!(add("2d", "-1A").as_deref(), Some("2dd"));
+    }
+
+    #[test]
+    fn test_unison_direction_from_the_sound() {
+        assert_eq!(subtract("1P", "1A").as_deref(), Some("-1A"));
+        assert_eq!(subtract("2m", "2M").as_deref(), Some("-1A"));
     }
 
     // Every interval up to two octaves, with qualities from dd to AA, up and
@@ -544,7 +721,7 @@ mod tests {
 
     #[test]
     fn test_consonance_invalid() {
-        for i in ["", "blah", "3P"] {
+        for i in ["", "blah", "4M", "3P", "5m"] {
             assert_eq!(consonance(i, ConsonanceOptions::default()), None);
             assert!(!is_consonant(i, ConsonanceOptions::default()));
         }
@@ -555,6 +732,30 @@ mod tests {
         assert_eq!(Consonance::Perfect.to_string(), "perfect");
         assert_eq!(Consonance::Imperfect.to_string(), "imperfect");
         assert_eq!(Consonance::Dissonant.to_string(), "dissonant");
+    }
+
+    #[test]
+    fn test_consonance_laws() {
+        for consonant_fourth in [false, true] {
+            let options = ConsonanceOptions { consonant_fourth };
+            let c = |i: &str| consonance(i, options);
+            for i in all_intervals() {
+                assert!(c(&i).is_some(), "{i}");
+                assert_eq!(c(&negate(&i).unwrap()), c(&i), "{i}");
+                let octave = if i.starts_with('-') { "-8P" } else { "8P" };
+                assert_eq!(c(&add(&i, octave).unwrap()), c(&i), "{i}");
+                // a fourth inverts to a fifth: they only agree if the fourth
+                // is a consonance
+                let pc = pitch_class(&abs(&i).unwrap()).unwrap();
+                let fourth_or_fifth = pc == "4P" || pc == "5P";
+                let inverted = c(&invert(&i).unwrap());
+                if consonant_fourth || !fourth_or_fifth {
+                    assert_eq!(inverted, c(&i), "{i}");
+                } else {
+                    assert_ne!(inverted, c(&i), "{i}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -570,5 +771,453 @@ mod tests {
             .map(|f| transpose_fifths("1P", *f).unwrap())
             .collect();
         assert_eq!(down, ["1P", "-5P", "-9M", "-13M", "-17M"]);
+    }
+}
+
+// The laws of notes and intervals. Intervals behave like vectors and notes
+// like points: an interval can be added to a note (transpose) or to another
+// interval (add), and the difference of two notes (distance) or two intervals
+// (subtract) is an interval. These tests check the laws that follow, over
+// every combination of a set of notes and intervals.
+#[cfg(test)]
+mod laws {
+    use super::*;
+    use crate::note::{self, distance, transpose};
+
+    // Includes octaves outside the MIDI range on purpose.
+    fn notes() -> Vec<String> {
+        let pcs: Vec<String> = "CDEFGAB"
+            .chars()
+            .flat_map(|l| [format!("{l}b"), format!("{l}"), format!("{l}#")])
+            .collect();
+        [-1, 4, 10]
+            .iter()
+            .flat_map(|oct| pcs.iter().map(move |pc| format!("{pc}{oct}")))
+            .collect()
+    }
+
+    fn intervals(max: i32, all: bool) -> Vec<String> {
+        (1..=max)
+            .flat_map(|num| {
+                let perfectable = [1, 4, 5].contains(&((num - 1) % 7 + 1));
+                let qs: &[&str] = match (perfectable, all) {
+                    (true, true) => &["d", "P", "A"],
+                    (true, false) => &["P"],
+                    (false, true) => &["d", "m", "M", "A"],
+                    (false, false) => &["m", "M"],
+                };
+                qs.iter()
+                    .flat_map(move |q| [format!("{num}{q}"), format!("-{num}{q}")])
+            })
+            .collect()
+    }
+
+    // Up to two octaves and a half, diminished to augmented.
+    fn all_intervals() -> Vec<String> {
+        intervals(15, true)
+    }
+
+    // Within an octave, without augmented or diminished, to keep the number
+    // of triples small.
+    fn simple_intervals() -> Vec<String> {
+        intervals(8, false)
+    }
+
+    // Two interval names are the same interval when they move a note the
+    // same way: "1d" and "-1A" are both one semitone down.
+    fn coord(ivl: &str) -> Option<NoteCoordinates> {
+        get(ivl).map(|i| i.coord)
+    }
+
+    fn pc(n: &str) -> String {
+        note::pitch_class(n)
+    }
+
+    fn height(n: &str) -> Option<i32> {
+        note::get(n).map(|n| n.parts().height)
+    }
+
+    fn add_or_empty(a: &str, b: &str) -> String {
+        add(a, b).unwrap_or_default()
+    }
+
+    // Collects the failures of a law and reports how many, and the first few.
+    #[derive(Default)]
+    struct Law(Vec<String>);
+
+    impl Law {
+        fn check(&mut self, ok: bool, message: impl FnOnce() -> String) {
+            if !ok {
+                self.0.push(message());
+            }
+        }
+        fn assert_no_failures(self) {
+            let count = self.0.len();
+            let first: Vec<&String> = self.0.iter().take(20).collect();
+            assert!(count == 0, "{count} failures, first: {first:#?}");
+        }
+    }
+
+    #[test]
+    fn transposing_by_the_distance_gives_back_the_note() {
+        let mut l = Law::default();
+        let notes = notes();
+        for a in &notes {
+            for b in &notes {
+                let ivl = distance(a.as_str(), b.as_str());
+                let result = transpose(a.as_str(), ivl.as_str());
+                l.check(&result == b, || {
+                    format!("{a} + ({a} to {b} = {ivl}) = {result}")
+                });
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn the_distance_to_a_transposed_note_is_the_interval() {
+        let mut l = Law::default();
+        for a in &notes() {
+            for ivl in &all_intervals() {
+                let b = transpose(a.as_str(), ivl.as_str());
+                let d = distance(a.as_str(), b.as_str());
+                l.check(coord(&d) == coord(ivl), || {
+                    format!("{a} to ({a} + {ivl} = {b}) is {d}")
+                });
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn transposing_twice_is_transposing_by_the_sum() {
+        let mut l = Law::default();
+        let ivls = all_intervals();
+        for a in &notes() {
+            for i in &ivls {
+                let first = transpose(a.as_str(), i.as_str());
+                for j in &ivls {
+                    let twice = transpose(first.as_str(), j.as_str());
+                    let sum = add_or_empty(i, j);
+                    let once = transpose(a.as_str(), sum.as_str());
+                    l.check(twice == once, || {
+                        format!("{a} + {i} + {j} = {twice}, but {a} + {sum} = {once}")
+                    });
+                }
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn distances_add_up() {
+        let mut l = Law::default();
+        let notes = notes();
+        for a in &notes {
+            for b in &notes {
+                let ab = distance(a.as_str(), b.as_str());
+                for c in &notes {
+                    let sum = add_or_empty(&ab, &distance(b.as_str(), c.as_str()));
+                    let direct = distance(a.as_str(), c.as_str());
+                    l.check(coord(&sum) == coord(&direct), || {
+                        format!("{a} to {b} to {c} is {sum}, but {a} to {c} is {direct}")
+                    });
+                }
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn the_semitones_of_the_distance_are_the_difference_of_heights() {
+        let mut l = Law::default();
+        let notes = notes();
+        for a in &notes {
+            for b in &notes {
+                let ivl = distance(a.as_str(), b.as_str());
+                let st = semitones(&ivl);
+                let diff = height(b).zip(height(a)).map(|(b, a)| b - a);
+                l.check(st == diff, || {
+                    format!("{a} to {b} is {ivl} ({st:?} semitones), not {diff:?}")
+                });
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn transposing_a_pitch_class_is_transposing_the_note_and_dropping_the_octave() {
+        let mut l = Law::default();
+        for a in &notes() {
+            for ivl in &all_intervals() {
+                let from_note = pc(&transpose(a.as_str(), ivl.as_str()));
+                let from_pc = transpose(pc(a).as_str(), ivl.as_str());
+                l.check(from_note == from_pc, || {
+                    format!(
+                        "{a} + {ivl} is {from_note}, but {} + {ivl} is {from_pc}",
+                        pc(a)
+                    )
+                });
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn the_distance_between_pitch_classes_ignores_octaves() {
+        let mut l = Law::default();
+        let notes = notes();
+        for a in &notes {
+            for b in &notes {
+                let (pa, pb) = (pc(a), pc(b));
+                let ivl = distance(pa.as_str(), pb.as_str());
+                let result = transpose(pa.as_str(), ivl.as_str());
+                l.check(result == pb, || {
+                    format!("{pa} + ({pa} to {pb} = {ivl}) = {result}")
+                });
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn adding_a_unison_changes_nothing() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let sum = add_or_empty(i, "1P");
+            l.check(coord(&sum) == coord(i), || format!("{i} + 1P = {sum}"));
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn the_order_of_the_sum_does_not_matter() {
+        let mut l = Law::default();
+        let ivls = all_intervals();
+        for i in &ivls {
+            for j in &ivls {
+                let (ij, ji) = (add_or_empty(i, j), add_or_empty(j, i));
+                l.check(coord(&ij) == coord(&ji), || {
+                    format!("{i} + {j} = {ij}, but {j} + {i} = {ji}")
+                });
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn the_grouping_of_the_sum_does_not_matter() {
+        let mut l = Law::default();
+        let ivls = simple_intervals();
+        for i in &ivls {
+            for j in &ivls {
+                for k in &ivls {
+                    let left = add_or_empty(&add_or_empty(i, j), k);
+                    let right = add_or_empty(i, &add_or_empty(j, k));
+                    l.check(coord(&left) == coord(&right), || {
+                        format!("({i} + {j}) + {k} = {left}, but {i} + ({j} + {k}) = {right}")
+                    });
+                }
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn subtracting_undoes_adding() {
+        let mut l = Law::default();
+        let ivls = all_intervals();
+        for i in &ivls {
+            for j in &ivls {
+                let back = subtract(&add_or_empty(i, j), j).unwrap_or_default();
+                l.check(coord(&back) == coord(i), || {
+                    format!("{i} + {j} - {j} = {back}")
+                });
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn an_interval_plus_its_opposite_is_a_unison() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let opposite = subtract("1P", i).unwrap_or_default();
+            let sum = add_or_empty(i, &opposite);
+            l.check(coord(&sum) == coord("1P"), || {
+                format!("{i} + {opposite} = {sum}")
+            });
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn the_semitones_of_a_sum_are_the_sum_of_the_semitones() {
+        let mut l = Law::default();
+        let ivls = all_intervals();
+        for i in &ivls {
+            for j in &ivls {
+                let sum = add_or_empty(i, j);
+                let st = semitones(&sum);
+                let expected = semitones(i).zip(semitones(j)).map(|(a, b)| a + b);
+                l.check(st == expected, || {
+                    format!("{i} + {j} = {sum} ({st:?} semitones), not {expected:?}")
+                });
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    fn octave(i: &str) -> &'static str {
+        match get(i).map(|i| i.dir) {
+            Some(Direction::Down) => "-8P",
+            _ => "8P",
+        }
+    }
+
+    fn dir(i: &str) -> Option<Direction> {
+        get(i).map(|i| i.dir)
+    }
+
+    #[test]
+    fn simplifying_keeps_the_pitch_class_and_the_direction() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let s = simplify(i).unwrap_or_default();
+            let n = num(&s).map(i32::abs);
+            l.check(
+                pitch_class(&s) == pitch_class(i)
+                    && dir(&s) == dir(i)
+                    && n.is_some_and(|n| (1..=8).contains(&n))
+                    && simplify(&s).as_ref() == Some(&s),
+                || format!("{i} simplifies to {s}"),
+            );
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn only_a_unison_simplifies_to_a_unison() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let s = simplify(i).unwrap_or_default();
+            let is_unison = num(i).map(i32::abs) == Some(1);
+            l.check((num(&s).map(i32::abs) == Some(1)) == is_unison, || {
+                format!("{i} simplifies to {s}")
+            });
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn an_interval_and_its_inversion_make_an_octave() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let inv = invert(i).unwrap_or_default();
+            let s = simplify(i).unwrap_or_default();
+            let sum = add_or_empty(&s, &inv);
+            l.check(coord(&sum) == coord(octave(i)), || {
+                format!("{s} + (inversion of {i} = {inv}) = {sum}")
+            });
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn inverting_twice_is_simplifying() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let twice = invert(&invert(i).unwrap_or_default());
+            let s = simplify(i);
+            l.check(twice == s, || {
+                format!("{i} inverted twice is {twice:?}, not {s:?}")
+            });
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn the_pitch_class_of_an_interval_is_the_distance_between_pitch_classes() {
+        let mut l = Law::default();
+        for a in &notes() {
+            for i in &all_intervals() {
+                let b = transpose(a.as_str(), i.as_str());
+                let (pa, pb) = (pc(a), pc(&b));
+                let d = distance(pa.as_str(), pb.as_str());
+                let p = pitch_class(i).unwrap_or_default();
+                l.check(d == p, || format!("{pa} to {pb} is {d}, not {p} ({i})"));
+            }
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn inverting_and_negating_give_the_same_pitch_class() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let inv = invert(i).and_then(|i| pitch_class(&i));
+            let neg = negate(i).and_then(|i| pitch_class(&i));
+            l.check(inv == neg, || {
+                format!("{i}: inverted {inv:?}, negated {neg:?}")
+            });
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn an_interval_plus_its_negation_is_a_unison() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let neg = negate(i).unwrap_or_default();
+            let sum = add_or_empty(i, &neg);
+            l.check(
+                coord(&sum) == coord("1P")
+                    && Some(&neg) == subtract("1P", i).as_ref()
+                    && coord(&negate(&neg).unwrap_or_default()) == coord(i),
+                || format!("{i} + {neg} = {sum}"),
+            );
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn abs_is_the_interval_or_its_negation_whichever_ascends() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            let a = abs(i).unwrap_or_default();
+            let neg = negate(i).unwrap_or_default();
+            let is_one_of = coord(&a) == coord(i) || coord(&a) == coord(&neg);
+            l.check(
+                is_one_of
+                    && dir(&a) == Some(Direction::Up)
+                    && Some(&a) == abs(&neg).as_ref()
+                    && Some(&a) == abs(&a).as_ref(),
+                || format!("abs of {i} is {a}"),
+            );
+        }
+        l.assert_no_failures();
+    }
+
+    #[test]
+    fn multiplying_is_adding_the_interval_that_many_times() {
+        let mut l = Law::default();
+        for i in &all_intervals() {
+            l.check(multiply(i, 0).as_deref() == Some("1P"), || {
+                format!("{i} * 0")
+            });
+            l.check(multiply(i, -1) == negate(i), || {
+                format!("{i} * -1 is {:?}", multiply(i, -1))
+            });
+            for n in -4..=4 {
+                let next = multiply(i, n + 1).unwrap_or_default();
+                let sum = add_or_empty(&multiply(i, n).unwrap_or_default(), i);
+                let st = semitones(&next);
+                let expected = semitones(i).map(|s| (n + 1) * s);
+                l.check(coord(&next) == coord(&sum) && st == expected, || {
+                    format!("{i} * {} is {next} ({st:?}), but adding gives {sum}", n + 1)
+                });
+            }
+        }
+        l.assert_no_failures();
     }
 }

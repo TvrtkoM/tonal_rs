@@ -176,6 +176,7 @@ mod tests {
         assert_eq!(toks("bb"), ["B", "b", "", ""]);
         assert_eq!(toks("##"), ["", "##", "", ""]);
         assert_eq!(toks(" |\n"), ["", "", "", ""]);
+        assert_eq!(toks("C-"), ["C", "", "", "-"]);
         assert_eq!(toks("C-1"), ["C", "", "-1", ""]);
     }
 
@@ -194,6 +195,8 @@ mod tests {
         assert_eq!(parse("bb"), parse("Bb"));
         assert_eq!(parse("C04"), parse("C4"));
         assert_eq!(parse("C-0"), parse("C0"));
+        assert_eq!(parse("C-"), None);
+        assert_eq!(parse("Bb-"), None);
     }
 
     #[test]

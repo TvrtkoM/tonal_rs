@@ -11,6 +11,35 @@ for the next major version.
 
 ## [Unreleased]
 
+### Added
+
+- `interval::pitch_class` (`-3M` → `6m`), `interval::negate` (`3M` → `-3M`), `interval::abs`
+  (`-3M` → `3M`) and `interval::multiply` (`multiply("2M", 3)` → `4A`).
+
+### Changed
+
+- **Breaking** `note::distance` (also `interval::dist` and `pitch_distance::distance`): the
+  written letters decide the interval number and direction. `distance("C4", "B#3")` is `-2d`
+  (was `7A`) and `B#3` to `Cb4` is `2dd`. A unison takes its direction from the sound: `C4` to
+  `Cb4` is `-1A`.
+- **Breaking** `note::distance` between pitch classes is a simple interval ascending by letter:
+  `C` to `Cb` is `1d`, `C#` to `Dbb` is `2dd`, `Cbb` to `A#` is `6AAA`.
+- **Breaking** `interval::add`, `interval::subtract` and `interval::transpose_fifths` follow the
+  same letter rule: `subtract("2d", "1A")` is `2dd` (was `-7AA`), `subtract("1P", "1A")` is
+  `-1A`.
+- **Breaking** `interval::simplify` keeps the octave: `15P` → `8P` (was `1P`). The `simple`
+  field of `Interval::parts()` changes the same way.
+- **Breaking** `interval::invert` simplifies compound intervals first and swaps unison and
+  octave: `9M` → `7m` (was `14m`), `1P` → `8P` (was `1P`), `8P` → `1P` (was `8P`).
+- **Breaking** `note::simplify` keeps the octave outside the MIDI range: `C10` stays `C10` (was
+  `C`), `B#9` → `C10`.
+- **Breaking** `note::sorted_uniq_names` removes every duplicate, not only adjacent ones:
+  `["C4", "B#3", "C4"]` → `["C4", "B#3"]`.
+- **Breaking** Unisons, fourths, fifths and octaves can't be major or minor: `interval::get("5m")`
+  and `interval::get("4M")` are `None`, and `note::transpose("C4", "5m")` is `""` (was `G4`).
+- **Breaking** A minus sign without octave is not a note: `note::name("C-")` is `""` (was `C`),
+  and `notation_scientific::parse("C-")` is `None`.
+
 ## [1.1.0] - 2026-11-28
 
 ### Added

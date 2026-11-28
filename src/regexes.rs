@@ -5,9 +5,11 @@ use regex::Regex;
 
 /// Tokenizes a note name into `(letter, accidental, octave, rest)`.
 ///
+/// The octave needs at least one digit, so `"C-"` leaves `"-"` in the rest.
+///
 /// Shared by [`crate::pitch_note`] and [`crate::notation_scientific`].
 pub(crate) static NOTE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([a-gA-G]?)(#+|b+|x+|)(-?\d*)\s*(.*)$").unwrap());
+    LazyLock::new(|| Regex::new(r"^([a-gA-G]?)(#+|b+|x+|)(-?\d+|)\s*(.*)$").unwrap());
 
 /// Matches a bare accidental string (only flats or only sharps).
 pub(crate) static ACCIDENTAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(b+|#+)$").unwrap());

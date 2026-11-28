@@ -305,6 +305,7 @@ mod tests {
         assert_eq!(tokenize_note("bb"), tok("B", "b", "", ""));
         assert_eq!(tokenize_note("##"), tok("", "##", "", ""));
         assert_eq!(tokenize_note(" |\n"), tok("", "", "", ""));
+        assert_eq!(tokenize_note("C-"), tok("C", "", "", "-"));
         assert_eq!(tokenize_note("C-1"), tok("C", "", "-1", ""));
     }
 
@@ -317,6 +318,13 @@ mod tests {
         assert_eq!(names, ["C4", "Eb4", "F#9", "C0", "B0", "C-1"]);
         assert_eq!(note("C04"), note("C4"));
         assert_eq!(note("C-0"), note("C0"));
+    }
+
+    #[test]
+    fn test_minus_sign_without_octave_is_not_a_note() {
+        assert!(note("C-").is_none());
+        assert!(note("Bb-").is_none());
+        assert_eq!(note("C-4").unwrap().name, "C-4");
     }
 
     #[test]

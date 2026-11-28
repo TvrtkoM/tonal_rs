@@ -5,7 +5,7 @@
 //! properties, or the shorthand accessors ([`name`], [`midi`], [`freq`], …) to
 //! read a single property directly from a note name.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::HashSet};
 
 use crate::{
     midi::{ToNoteNameOptions, freq_to_midi, midi_to_note_name},
@@ -342,30 +342,36 @@ pub fn sorted_names<T: IntoNote + Clone>(
     notes.into_iter().map(|n| n.name).collect()
 }
 
-/// Get sorted note names with adjacent duplicates removed.
+/// Get sorted note names without duplicates.
 ///
-/// Like [`sorted_names`] with the [`ascending`] comparator, but consecutive
-/// equal names are collapsed.
+/// Like [`sorted_names`] with the [`ascending`] comparator, keeping only the
+/// first of each name, even when an enharmonic note sorts between two equal
+/// names.
 ///
 /// ```rust
 /// use tonal_rs::note;
 /// let notes = ["c2", "c2", "b", "c", "c3"];
 /// assert_eq!(note::sorted_uniq_names(&notes), ["C", "B", "C2", "C3"]);
+/// assert_eq!(note::sorted_uniq_names(&["C4", "B#3", "C4"]), ["C4", "B#3"]);
 /// ```
 pub fn sorted_uniq_names<T: IntoNote + Clone>(notes: &[T]) -> Vec<String> {
-    let mut names = sorted_names(notes, Some(ascending));
-    names.dedup();
-    names
+    let mut seen = HashSet::new();
+    sorted_names(notes, Some(ascending))
+        .into_iter()
+        .filter(|name| seen.insert(name.clone()))
+        .collect()
 }
 
 /// Simplify a note, removing redundant accidentals (double sharps/flats).
 ///
-/// Returns an empty string for invalid input.
+/// The octave is kept, also outside the MIDI range. Returns an empty string
+/// for invalid input.
 ///
 /// ```rust
 /// use tonal_rs::note;
 /// assert_eq!(note::simplify("C##"), "D");
 /// assert_eq!(note::simplify("B#4"), "C5");
+/// assert_eq!(note::simplify("B#9"), "C10");
 /// assert_eq!(note::simplify("x"), "");
 /// ```
 pub fn simplify<T: IntoNote>(note: T) -> String {
@@ -373,13 +379,18 @@ pub fn simplify<T: IntoNote>(note: T) -> String {
         return String::new();
     };
 
-    let midi = note.midi.unwrap_or(note.chroma);
+    // a note's height is its MIDI number, also outside the MIDI range
+    let midi = if note.oct.is_some() {
+        note.height
+    } else {
+        note.chroma
+    };
 
     midi_to_note_name(
         midi,
         Some(ToNoteNameOptions {
             sharps: Some(note.alt > 0),
-            pitch_class: Some(note.midi.is_none()),
+            pitch_class: Some(note.oct.is_none()),
         }),
     )
 }
@@ -735,6 +746,22 @@ mod tests {
     }
 
     #[test]
+    fn test_simplify_keeps_the_octave_outside_the_midi_range() {
+        assert_eq!(simplify("C10"), "C10");
+        assert_eq!(simplify("B#9"), "C10");
+        assert_eq!(simplify("G#9"), "G#9");
+        assert_eq!(simplify("Fb10"), "E10");
+        assert_eq!(simplify("Cb-1"), "B-2");
+        assert_eq!(simplify("Ab-2"), "Ab-2");
+    }
+
+    #[test]
+    fn test_name_minus_sign_without_octave() {
+        assert_eq!(name("C-"), "");
+        assert_eq!(name("C-1"), "C-1");
+    }
+
+    #[test]
     fn test_from_midi() {
         assert_eq!(from_midi(70), "Bb4");
         assert_eq!(
@@ -780,6 +807,18 @@ mod tests {
         assert_eq!(
             sorted_uniq_names(&words("a b c2 1p p2 c2 b c c3")),
             words("C A B C2 C3")
+        );
+    }
+
+    #[test]
+    fn test_sorted_uniq_with_enharmonic_notes_in_between() {
+        assert_eq!(
+            sorted_uniq_names(&words("C4 B#3 C4 Dbb4")),
+            words("C4 B#3 Dbb4")
+        );
+        assert_eq!(
+            sorted_uniq_names(&words("Dbb4 C4 B#3 C4")),
+            words("Dbb4 C4 B#3")
         );
     }
 

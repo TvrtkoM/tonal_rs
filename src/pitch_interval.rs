@@ -212,7 +212,9 @@ pub struct IntervalParts<'a> {
     pub q: Quality,
     /// Whether the interval is perfectable or majorable.
     pub kind: IntervalType,
-    /// The simplified number (reduced within one octave).
+    /// The number reduced to an octave or less, keeping the octave and the
+    /// direction: `8`, `15` and `22` are `8`, `9` is `2`, and only a unison is
+    /// `1`.
     pub simple: i32,
     /// Number of semitones spanned.
     pub semitones: i32,
@@ -358,7 +360,12 @@ fn parse(str: &str) -> Option<Interval> {
     let q: Quality = tok2.as_str().try_into().ok()?;
     let step = ((num.checked_abs()? - 1) % 7) as usize;
     let typ = TYPES[step];
-    if typ == IntervalType::Majorable && q == Quality::Perfect {
+    // 2, 3, 6 and 7 can't be perfect; 1, 4, 5 and 8 can't be major or minor
+    let valid = match typ {
+        IntervalType::Majorable => q != Quality::Perfect,
+        IntervalType::Perfectable => !matches!(q, Quality::Major | Quality::Minor),
+    };
+    if !valid {
         return None;
     }
 
@@ -369,11 +376,13 @@ fn parse(str: &str) -> Option<Interval> {
         Direction::Up
     };
 
-    let simple = if num == 8 || num == -8 {
-        num
-    } else {
-        (dir as i32) * (step as i32 + 1)
-    };
+    // semi-simple, like music21: 15 and 22 reduce to 8, only a unison is 1
+    let simple = (dir as i32)
+        * if step == 0 && num.abs() > 1 {
+            8
+        } else {
+            step as i32 + 1
+        };
 
     let alt = q.to_alt(typ);
     let oct = (num.abs() - 1).div_euclid(7);
@@ -428,8 +437,12 @@ fn pitch_name(p: &Pitch) -> Option<String> {
 const MAX_FIFTHS: u32 = 7 * (u8::MAX as u32 + 2);
 const MAX_OCTAVES: u32 = i32::MAX as u32 / 8;
 
-/// The interval at `coord` (`(fifths, octaves)`), descending when it sounds
-/// lower or when `force_descending` is set.
+/// The interval at `coord` (`(fifths, octaves)`).
+///
+/// The letter steps give the direction, even when the sound goes the other
+/// way: one letter step up and one semitone down is `2dd`. Only a unison takes
+/// its direction from the semitones: one semitone down is `-1A`.
+/// `force_descending` names the interval descending regardless.
 pub(crate) fn coord_to_interval(
     coord: &PitchCoordinates,
     force_descending: bool,
@@ -441,13 +454,27 @@ pub(crate) fn coord_to_interval(
     if f.unsigned_abs() > MAX_FIFTHS || o.unsigned_abs() > MAX_OCTAVES {
         return None;
     }
-    let is_descending = f * 7 + o * 12 < 0;
+    // a fifth is 4 letter steps and 7 semitones, an octave 7 and 12
+    let steps = f * 4 + o * 7;
+    let is_descending = steps < 0 || (steps == 0 && f * 7 + o * 12 < 0);
     let i_coord = if force_descending || is_descending {
         IntervalCoordinates(-f, -o, Direction::Down)
     } else {
         IntervalCoordinates(f, o, Direction::Up)
     };
     let p: Pitch = (&PitchCoordinates::Interval(i_coord)).into();
+    Interval::try_from(&p).ok()
+}
+
+/// The simple interval between pitch classes `fifths` apart, ascending by
+/// letter: its letter steps are 0 to 6, even when it sounds lower (`1d`).
+pub(crate) fn pitch_class_interval(fifths: i32) -> Option<Interval> {
+    if fifths.unsigned_abs() > MAX_FIFTHS {
+        return None;
+    }
+    let octs = -(fifths * 4).div_euclid(7);
+    let p: Pitch =
+        (&PitchCoordinates::Interval(IntervalCoordinates(fifths, octs, Direction::Up))).into();
     Interval::try_from(&p).ok()
 }
 
@@ -543,6 +570,16 @@ mod tests {
     }
 
     #[test]
+    fn test_rejects_major_and_minor_perfectable_numbers() {
+        for name in "1M 1m 4M 4m 5M 5m 8M 8m 11m 12M -5m M4 m5 m-8".split(' ') {
+            assert!(interval(name).is_none(), "{name}");
+        }
+        assert_eq!(interval("5P").unwrap().semitones, 7);
+        assert_eq!(interval("4A").unwrap().semitones, 6);
+        assert_eq!(interval("5d").unwrap().semitones, 6);
+    }
+
+    #[test]
     fn test_rejects_malformed_intervals() {
         for name in ["Pdd5", "MAA5", "garbageP5", "5Pgarbage"] {
             assert!(interval(name).is_none(), "{name}");
@@ -590,6 +627,7 @@ mod tests {
         assert_eq!(simples("1P 2M 3M 4P"), [1, 2, 3, 4]);
         assert_eq!(simples("8P 9M 10M 11P"), [8, 2, 3, 4]);
         assert_eq!(simples("-8P -9M -10M -11P"), [-8, -2, -3, -4]);
+        assert_eq!(simples("1A 15P 22d -15P 16M"), [1, 8, 8, -8, 2]);
     }
 
     #[test]

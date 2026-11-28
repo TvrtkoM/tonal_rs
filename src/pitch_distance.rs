@@ -6,19 +6,28 @@
 //! [`note`](crate::note) and [`interval`](crate::interval) modules.
 
 use crate::{
-    pitch::{Fifths, Named, Octaves, Pitch, PitchCoordinates},
-    pitch_interval::{IntoInterval, coord_to_interval},
+    pitch::{Fifths, Named, NoteCoordinates, Octaves, Pitch, PitchCoordinates},
+    pitch_interval::{IntoInterval, coord_to_interval, pitch_class_interval},
     pitch_note::IntoNote,
 };
 
 /// Get the interval between two notes.
 ///
-/// Between pitch classes the result is always ascending. Returns an empty
-/// string if either note is invalid.
+/// The written letters decide the interval number and its direction, even
+/// when the sound goes the other way: `C4` to `B#3` is `-2d` and `B#3` to
+/// `Cb4` is `2dd`. Only a unison takes its direction from the sound: `C4` to
+/// `Cb4` is `-1A`.
+///
+/// If either note is a pitch class, the distance is between pitch classes: a
+/// simple interval, ascending by letter (`C#` to `Dbb` is `2dd`, `C` to `Cb`
+/// is `1d`). Returns an empty string if either note is invalid.
 ///
 /// ```rust
 /// use tonal_rs::pitch_distance::distance;
 /// assert_eq!(distance("C4", "G4"), "5P");
+/// assert_eq!(distance("G4", "C4"), "-5P");
+/// assert_eq!(distance("C4", "B#3"), "-2d");
+/// assert_eq!(distance("C", "Cb"), "1d");
 /// assert_eq!(distance("one", "two"), "");
 /// ```
 pub fn distance<F: IntoNote, T: IntoNote>(from_note: F, to_note: T) -> String {
@@ -31,19 +40,14 @@ pub fn distance<F: IntoNote, T: IntoNote>(from_note: F, to_note: T) -> String {
 
     let fifths = to_fifth - from_fifth;
 
-    let oct = match (from_oct, to_oct) {
-        (Some(fo), Some(to)) => to - fo,
-        _ => -(fifths * 7).div_euclid(12),
+    let interval = match (from_oct, to_oct) {
+        (Some(fo), Some(to)) => coord_to_interval(
+            &PitchCoordinates::Note(NoteCoordinates(fifths, to - fo)),
+            false,
+        ),
+        _ => pitch_class_interval(fifths),
     };
-
-    let force_descending =
-        to.height == from.height && to.midi.is_some() && from.oct == to.oct && from.step > to.step;
-
-    let coord: PitchCoordinates = (fifths, Some(oct), None).into();
-
-    coord_to_interval(&coord, force_descending)
-        .map(|i| i.name)
-        .unwrap_or_default()
+    interval.map(|i| i.name).unwrap_or_default()
 }
 
 /// Transpose a note by an interval.
@@ -145,6 +149,40 @@ mod tests {
     }
 
     #[test]
+    fn test_descending_across_the_octave_line_514() {
+        assert_eq!(distance("C4", "B#3"), "-2d");
+        assert_eq!(distance("Cb4", "B3"), "-2d");
+        assert_eq!(distance("Cbb4", "A#3"), "-3ddd");
+        assert_eq!(distance("B#3", "C4"), "2d");
+        assert_eq!(distance("C4", "B#4"), "7A");
+        assert_eq!(transpose("C4", distance("C4", "B#3").as_str()), "B#3");
+    }
+
+    #[test]
+    fn test_letters_decide_the_direction() {
+        assert_eq!(distance("C4", "B##3"), "-2dd");
+        assert_eq!(distance("Cb4", "B#3"), "-2dd");
+        assert_eq!(distance("B#3", "Cb4"), "2dd");
+        assert_eq!(distance("C#4", "Dbb4"), "2dd");
+        assert_eq!(distance("C10", "B#9"), "-2d");
+        assert_eq!(distance("Cb-1", "B-2"), "-2d");
+    }
+
+    #[test]
+    fn test_unison_direction_from_the_sound() {
+        assert_eq!(distance("C4", "C#4"), "1A");
+        assert_eq!(distance("C4", "Cb4"), "-1A");
+    }
+
+    #[test]
+    fn test_pitch_classes_simple_ascending_by_letter() {
+        assert_eq!(distance("C#", "Dbb"), "2dd");
+        assert_eq!(distance("Cbb", "A#"), "6AAA");
+        assert_eq!(distance("C", "Cb"), "1d");
+        assert_eq!(distance("C#", "C"), "1d");
+    }
+
+    #[test]
     fn test_pitch_classes_always_ascending() {
         assert_eq!(distance("C", "D"), "2M");
         assert_eq!(all_from("C", "c d e f g a b"), "1P 2M 3M 4P 5P 6M 7M");
@@ -167,6 +205,10 @@ mod tests {
     fn test_transpose() {
         assert_eq!(transpose("d3", "3M"), "F#3");
         assert_eq!(transpose("D", "3M"), "F#");
+        assert_eq!(transpose("C4", "5P"), "G4");
+        assert_eq!(transpose("x", "3M"), "");
+        // a perfectable number can't be minor
+        assert_eq!(transpose("C4", "5m"), "");
         let mapped: Vec<String> = ["C", "D", "E", "F", "G"]
             .iter()
             .map(|pc| transpose(*pc, "3M"))
