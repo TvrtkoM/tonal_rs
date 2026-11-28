@@ -18,7 +18,7 @@ or add it to `Cargo.toml` manually:
 
 ```toml
 [dependencies]
-tonal_rs = "0.1"
+tonal_rs = "1"
 ```
 
 ## Example
@@ -78,7 +78,7 @@ or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-tonal_rs = { version = "0.1", features = ["random"] }
+tonal_rs = { version = "1", features = ["random"] }
 ```
 
 ## Documentation
