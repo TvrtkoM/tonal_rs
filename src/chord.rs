@@ -783,6 +783,8 @@ mod tests {
             [
                 "phrygian dominant",
                 "flamenco",
+                "phrygian b4",
+                "mixolydian b2",
                 "spanish heptatonic",
                 "half-whole diminished",
                 "chromatic"
@@ -801,7 +803,8 @@ mod tests {
     fn test_extended() {
         let mut got = extended("CMaj7");
         got.sort();
-        let mut want = w("Cmaj#4 Cmaj7#9#11 Cmaj9 CM7add13 Cmaj13 Cmaj9#11 CM13#11 CM7b9");
+        let mut want =
+            w("Cmaj#4 Cmaj7#9 Cmaj7#9#11 Cmaj9 Cmaj11 CM7add13 Cmaj13 Cmaj9#11 CM13#11 CM7b9");
         want.sort();
         assert_eq!(got, want);
     }

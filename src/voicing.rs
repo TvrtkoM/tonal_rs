@@ -189,6 +189,19 @@ mod tests {
     }
 
     #[test]
+    fn test_search_c69_lefthand_uses_a_natural() {
+        assert_eq!(
+            search("C69", &["E3", "D5"], LEFTHAND),
+            [["E3", "G3", "A3", "D4"], ["E4", "G4", "A4", "D5"]]
+        );
+    }
+
+    #[test]
+    fn test_get_default_diminished_seventh_has_a_double_flat_seventh() {
+        assert_eq!(get_default("Co7"), ["C3", "Eb3", "Gb3", "Bbb3"]);
+    }
+
+    #[test]
     fn test_search_cminor7_custom() {
         const CUSTOM: &VoicingDictionary = &[("minor7", &["3m 5P 7m 9M", "7m 9M 10m 12P"])];
         assert_eq!(

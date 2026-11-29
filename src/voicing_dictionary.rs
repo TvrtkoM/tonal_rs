@@ -27,12 +27,12 @@ pub const LEFTHAND: &VoicingDictionary = &[
     ("m7",   &["3m 5P 7m 9M", "7m 9M 10m 12P"]),
     ("7",    &["3M 6M 7m 9M", "7m 9M 10M 13M"]),
     ("^7",   &["3M 5P 7M 9M", "7M 9M 10M 12P"]),
-    ("69",   &["3M 5P 6A 9M"]),
+    ("69",   &["3M 5P 6M 9M"]),
     ("m7b5", &["3m 5d 7m 8P", "7m 8P 10m 12d"]),
     ("7b9",  &["3M 6m 7m 9m", "7m 9m 10M 13m"]),
     ("7b13", &["3M 6m 7m 9m", "7m 9m 10M 13m"]),
-    ("o7",   &["1P 3m 5d 6M", "5d 6M 8P 10m"]),
-    ("7#11", &["7m 9M 11A 13A"]),
+    ("o7",   &["1P 3m 5d 7d", "5d 7d 8P 10m"]),
+    ("7#11", &["7m 9M 11A 13M"]),
     ("7#9",  &["3M 7m 9A"]),
     ("mM7",  &["3m 5P 7M 9M", "7M 9M 10m 12P"]),
     ("m6",   &["3m 5P 6M 9M", "6M 9M 10m 12P"]),
@@ -100,5 +100,56 @@ mod tests {
 
         const CUSTOM: &VoicingDictionary = &[("minor", &["1P 3m 5P"])];
         assert_eq!(lookup("minor", CUSTOM), Some(vec!["1P 3m 5P".to_string()]));
+    }
+
+    // "10m" -> "3m", "13M" -> "6M", "8P" -> "1P"
+    fn simple(interval: &str) -> String {
+        let at = interval.find(|c: char| !c.is_ascii_digit()).unwrap();
+        let num: u32 = interval[..at].parse().unwrap();
+        format!("{}{}", (num - 1) % 7 + 1, &interval[at..])
+    }
+
+    fn chroma_of(interval: &str) -> Option<i32> {
+        crate::note::chroma(crate::pitch_distance::transpose("C", interval).as_str())
+    }
+
+    #[test]
+    fn test_every_note_is_a_chord_tone_or_a_tension_spelled_as_in_the_chord() {
+        // ninths, elevenths and thirteenths, natural or altered
+        const TENSIONS: [&str; 7] = ["2m", "2M", "2A", "4P", "4A", "6m", "6M"];
+        for (symbol, voicings) in all() {
+            let chord = chord::get(format!("C{symbol}").as_str())
+                .unwrap_or_else(|| panic!("no chord C{symbol}"));
+            let intervals = chord.parts().intervals;
+            let chord_tones: Vec<String> = intervals.iter().map(|i| simple(i)).collect();
+            let chord_chromas: Vec<Option<i32>> = intervals.iter().map(|i| chroma_of(i)).collect();
+            for voicing in *voicings {
+                for ivl in voicing.split(' ').map(simple) {
+                    let at = format!("{symbol}: {voicing}");
+                    if chord_tones.contains(&ivl) {
+                        continue;
+                    }
+                    assert!(TENSIONS.contains(&ivl.as_str()), "{at}");
+                    // a tension that sounds like a chord tone is spelled as the chord tone
+                    assert!(!chord_chromas.contains(&chroma_of(&ivl)), "{at}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_fixed_voicings() {
+        assert_eq!(
+            lookup("69", LEFTHAND),
+            Some(vec!["3M 5P 6M 9M".to_string()])
+        );
+        assert_eq!(
+            lookup("7#11", LEFTHAND),
+            Some(vec!["7m 9M 11A 13M".to_string()])
+        );
+        assert_eq!(
+            lookup("o7", LEFTHAND),
+            Some(vec!["1P 3m 5d 7d".to_string(), "5d 7d 8P 10m".to_string()])
+        );
     }
 }

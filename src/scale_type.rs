@@ -201,6 +201,7 @@ const DATA: &[(&str, &str, &[&str])] = &[
     ("1P 3M 4P 5P 7m", "mixolydian pentatonic", &["indian"]),
     ("1P 2M 4P 5P 6M", "ritusen", &[]),
     ("1P 2M 4P 5P 7m", "egyptian", &[]),
+    // Source: https://en.wikipedia.org/wiki/Neapolitan_scale
     ("1P 3M 4P 5d 7m", "neapolitan major pentatonic", &[]),
     ("1P 3m 4P 5P 6m", "vietnamese 1", &[]),
     ("1P 2m 3m 5P 6m", "pelog", &[]),
@@ -226,6 +227,7 @@ const DATA: &[(&str, &str, &[&str])] = &[
     ("1P 2M 3m 4P 5P 7M", "minor hexatonic", &[]),
     ("1P 2A 3M 5P 5A 7M", "augmented", &[]),
     ("1P 2M 4P 5P 6M 7m", "piongio", &[]),
+    // Source: https://en.wikipedia.org/wiki/Neapolitan_scale
     ("1P 2m 3M 4A 6M 7m", "prometheus neapolitan", &[]),
     ("1P 2M 3M 4A 6M 7m", "prometheus", &[]),
     ("1P 2m 3M 5d 6m 7m", "mystery #1", &[]),
@@ -245,15 +247,18 @@ const DATA: &[(&str, &str, &[&str])] = &[
     ("1P 2m 3m 4d 5d 6m 7d", "ultralocrian", &["superlocrian bb7", "superlocrian diminished"]),
     ("1P 2m 3m 4P 5d 6M 7m", "locrian 6", &["locrian natural 6", "locrian sharp 6"]),
     ("1P 2A 3M 4P 5P 5A 7M", "augmented heptatonic", &[]),
+    // Source https://en.wikipedia.org/wiki/Ukrainian_Dorian_scale
     ("1P 2M 3m 4A 5P 6M 7m", "dorian #4", &["ukrainian dorian", "romanian minor", "altered dorian"]),
-    ("1P 2M 3m 4A 5P 6M 7M", "lydian diminished", &[]),
-    ("1P 2M 3M 4A 5A 7m 7M", "leading whole tone", &[]),
+    ("1P 2M 3m 4A 5P 6M 7M", "lydian diminished", &["lydian b3"]),
+    ("1P 2M 3M 4A 5A 7m 7M", "leading whole tone", &["lydian augmented #6"]),
     ("1P 2M 3M 4A 5P 6m 7m", "lydian minor", &[]),
-    ("1P 2m 3M 4P 5P 6m 7m", "phrygian dominant", &["spanish", "phrygian major"]),
-    ("1P 2m 3m 4P 5P 6m 7M", "balinese", &[]),
+    ("1P 2m 3M 4P 5P 6m 7m", "phrygian dominant", &["spanish", "phrygian major", "freygish", "spanish gypsy"]),
+    // Source: https://en.wikipedia.org/wiki/Neapolitan_scale
+    ("1P 2m 3m 4P 5P 6m 7M", "neapolitan minor", &["balinese"]),
+    // Source: https://en.wikipedia.org/wiki/Neapolitan_scale
     ("1P 2m 3m 4P 5P 6M 7M", "neapolitan major", &[]),
     ("1P 2M 3M 4P 5P 6m 7M", "harmonic major", &[]),
-    ("1P 2m 3M 4P 5P 6m 7M", "double harmonic major", &["gypsy"]),
+    ("1P 2m 3M 4P 5P 6m 7M", "double harmonic major", &["gypsy", "byzantine", "gypsy major"]),
     ("1P 2M 3m 4A 5P 6m 7M", "hungarian minor", &[]),
     ("1P 2A 3M 4A 5P 6M 7m", "hungarian major", &[]),
     ("1P 2m 3M 4P 5d 6M 7m", "oriental", &[]),
@@ -263,6 +268,40 @@ const DATA: &[(&str, &str, &[&str])] = &[
     ("1P 2m 3M 5d 6m 7m 7M", "enigmatic", &[]),
     ("1P 2M 3M 4P 5A 6M 7M", "major augmented", &["major #5", "ionian augmented", "ionian #5"]),
     ("1P 2A 3M 4A 5P 6M 7M", "lydian #9", &[]),
+
+    // Modes of harmonic major (2, 3, 5, 6 and 7; 4 is lydian diminished)
+    // Source: https://en.wikipedia.org/wiki/Harmonic_major_scale
+    ("1P 2M 3m 4P 5d 6M 7m", "dorian b5", &[]),
+    ("1P 2m 3m 4d 5P 6m 7m", "phrygian b4", &[]),
+    ("1P 2m 3M 4P 5P 6M 7m", "mixolydian b2", &["mixolydian b9"]),
+    ("1P 2A 3M 4A 5A 6M 7M", "lydian augmented #2", &["lydian #2 #5"]),
+    ("1P 2m 3m 4P 5d 6m 7d", "locrian bb7", &[]),
+
+    // Modes of neapolitan major (3, 6 and 7; 2 is leading whole tone, 4 lydian
+    // minor and 5 locrian major)
+    // Source: https://en.wikipedia.org/wiki/Neapolitan_scale
+    ("1P 2M 3M 4A 5A 6M 7m", "lydian augmented dominant", &["lydian #5 b7", "mixolydian #4 #5"]),
+    ("1P 2M 3m 4d 5d 6m 7m", "locrian #2 b4", &["half-diminished b4", "semilocrian b4"]),
+    ("1P 2m 3d 4d 5d 6m 7m", "altered bb3", &["superlocrian bb3"]),
+
+    // Modes of neapolitan minor (2 to 7)
+    // Source: https://en.wikipedia.org/wiki/Neapolitan_scale
+    // Mode 4 is also called "hungarian gypsy", "gypsy" or "romani minor", but
+    // those names also name hungarian minor and double harmonic major.
+    ("1P 2M 3M 4A 5P 6A 7M", "lydian #6", &[]),
+    ("1P 2M 3M 4P 5A 6M 7m", "mixolydian augmented", &["mixolydian #5"]),
+    ("1P 2M 3m 4A 5P 6m 7m", "aeolian #4", &[]),
+    ("1P 2m 3M 4P 5d 6m 7m", "locrian dominant", &["locrian natural 3"]),
+    ("1P 2A 3M 4P 5P 6M 7M", "ionian #2", &["major #2"]),
+    ("1P 2m 3d 4d 5d 6m 7d", "ultralocrian bb3", &["superlocrian bb3 bb7"]),
+
+    // Modes of double harmonic major (2, 3, 6 and 7; 4 is hungarian minor and 5
+    // oriental)
+    // Source: https://en.wikipedia.org/wiki/Double_harmonic_scale
+    ("1P 2A 3M 4A 5P 6A 7M", "lydian #2 #6", &[]),
+    ("1P 2m 3m 4d 5P 6m 7d", "ultraphrygian", &["phrygian b4 bb7"]),
+    ("1P 2A 3M 4P 5A 6M 7M", "ionian augmented #2", &["ionian #2 #5"]),
+    ("1P 2m 3d 4P 5d 6m 7d", "locrian bb3 bb7", &[]),
 
     // 8-note scales
     ("1P 2m 2M 4P 4A 5P 6m 7M", "messiaen's mode #4", &[]),
@@ -291,6 +330,8 @@ const DATA: &[(&str, &str, &[&str])] = &[
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     // mode names of a scale: the normalized-rotation chromas mapped back to
@@ -306,7 +347,7 @@ mod tests {
 
     #[test]
     fn test_all_length_and_order() {
-        assert_eq!(all().len(), 92);
+        assert_eq!(all().len(), 110);
         // dictionary order — first entry in DATA
         assert_eq!(all()[0].name, "major pentatonic");
     }
@@ -391,7 +432,12 @@ mod tests {
         let ritusen = get("ritusen").unwrap();
         assert_eq!(ritusen.family(), Some("major pentatonic"));
         assert_eq!(ritusen.degree(), Some(4));
+        let dorian_b5 = get("dorian b5").unwrap();
+        assert_eq!(dorian_b5.family(), Some("harmonic major"));
+        assert_eq!(dorian_b5.degree(), Some(2));
+        // balinese is an alias of the neapolitan minor scale
         let balinese = get("balinese").unwrap();
+        assert_eq!(balinese.name, "neapolitan minor");
         assert_eq!(balinese.family(), Some("neapolitan minor"));
         assert_eq!(balinese.degree(), Some(1));
         let chromatic = get("chromatic").unwrap();
@@ -400,48 +446,184 @@ mod tests {
     }
 
     #[test]
-    fn test_family_modes_in_degree_order() {
-        let mut families: HashMap<&str, Vec<(u32, &str)>> = HashMap::new();
+    fn test_harmonic_major_modes() {
+        assert_eq!(
+            mode_names("harmonic major"),
+            [
+                "harmonic major",
+                "dorian b5",
+                "phrygian b4",
+                "lydian diminished",
+                "mixolydian b2",
+                "lydian augmented #2",
+                "locrian bb7",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_neapolitan_major_modes() {
+        assert_eq!(
+            mode_names("neapolitan major"),
+            [
+                "neapolitan major",
+                "leading whole tone",
+                "lydian augmented dominant",
+                "lydian minor",
+                "locrian major",
+                "locrian #2 b4",
+                "altered bb3",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_neapolitan_minor_modes() {
+        assert_eq!(
+            mode_names("neapolitan minor"),
+            [
+                "neapolitan minor",
+                "lydian #6",
+                "mixolydian augmented",
+                "aeolian #4",
+                "locrian dominant",
+                "ionian #2",
+                "ultralocrian bb3",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_double_harmonic_major_modes() {
+        assert_eq!(
+            mode_names("double harmonic major"),
+            [
+                "double harmonic major",
+                "lydian #2 #6",
+                "ultraphrygian",
+                "hungarian minor",
+                "oriental",
+                "ionian augmented #2",
+                "locrian bb3 bb7",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_every_mode_of_a_family_has_a_name_in_degree_order() {
+        let mut families: HashMap<&str, Vec<Option<&str>>> = HashMap::new();
         for scale in all() {
             if let (Some(family), Some(degree)) = (scale.family(), scale.degree()) {
-                families
-                    .entry(family)
-                    .or_default()
-                    .push((degree, scale.name.as_str()));
+                let modes = families.entry(family).or_default();
+                let at = degree as usize - 1;
+                if modes.len() <= at {
+                    modes.resize(at + 1, None);
+                }
+                assert_eq!(modes[at], None, "two {family} modes at degree {degree}");
+                modes[at] = Some(scale.name.as_str());
             }
         }
-        let modes = |family: &str| {
-            let mut v = families[family].clone();
-            v.sort();
-            v
-        };
-        let names = |family: &str| modes(family).iter().map(|m| m.1).collect::<Vec<_>>();
-        assert_eq!(
-            names("major"),
-            [
+        let expected: &[(&str, &[&str])] = &[
+            (
                 "major",
-                "dorian",
-                "phrygian",
-                "lydian",
-                "mixolydian",
-                "minor",
-                "locrian"
-            ]
-        );
-        assert_eq!(modes("major")[5], (6, "minor"));
-        assert_eq!(
-            names("harmonic minor"),
-            [
+                &[
+                    "major",
+                    "dorian",
+                    "phrygian",
+                    "lydian",
+                    "mixolydian",
+                    "minor",
+                    "locrian",
+                ],
+            ),
+            (
+                "melodic minor",
+                &[
+                    "melodic minor",
+                    "dorian b2",
+                    "lydian augmented",
+                    "lydian dominant",
+                    "mixolydian b6",
+                    "locrian #2",
+                    "altered",
+                ],
+            ),
+            (
                 "harmonic minor",
-                "locrian 6",
-                "major augmented",
-                "dorian #4",
-                "phrygian dominant",
-                "lydian #9",
-                "ultralocrian",
-            ]
-        );
-        assert_eq!(names("melodic minor")[6], "altered");
+                &[
+                    "harmonic minor",
+                    "locrian 6",
+                    "major augmented",
+                    "dorian #4",
+                    "phrygian dominant",
+                    "lydian #9",
+                    "ultralocrian",
+                ],
+            ),
+            (
+                "harmonic major",
+                &[
+                    "harmonic major",
+                    "dorian b5",
+                    "phrygian b4",
+                    "lydian diminished",
+                    "mixolydian b2",
+                    "lydian augmented #2",
+                    "locrian bb7",
+                ],
+            ),
+            (
+                "neapolitan major",
+                &[
+                    "neapolitan major",
+                    "leading whole tone",
+                    "lydian augmented dominant",
+                    "lydian minor",
+                    "locrian major",
+                    "locrian #2 b4",
+                    "altered bb3",
+                ],
+            ),
+            (
+                "neapolitan minor",
+                &[
+                    "neapolitan minor",
+                    "lydian #6",
+                    "mixolydian augmented",
+                    "aeolian #4",
+                    "locrian dominant",
+                    "ionian #2",
+                    "ultralocrian bb3",
+                ],
+            ),
+            (
+                "double harmonic major",
+                &[
+                    "double harmonic major",
+                    "lydian #2 #6",
+                    "ultraphrygian",
+                    "hungarian minor",
+                    "oriental",
+                    "ionian augmented #2",
+                    "locrian bb3 bb7",
+                ],
+            ),
+            (
+                "major pentatonic",
+                &[
+                    "major pentatonic",
+                    "egyptian",
+                    "malkos raga",
+                    "ritusen",
+                    "minor pentatonic",
+                ],
+            ),
+        ];
+        assert_eq!(families.len(), expected.len());
+        for &(family, names) in expected {
+            let got: Vec<Option<&str>> = names.iter().map(|&n| Some(n)).collect();
+            assert_eq!(families[family], got, "{family}");
+        }
     }
 
     #[test]
@@ -450,8 +632,7 @@ mod tests {
             let Some(family) = scale.family() else {
                 continue;
             };
-            // a family's parent may be listed under another name
-            let Some(parent) = get(family) else { continue };
+            let parent = get(family).unwrap_or_else(|| panic!("no scale type {family}"));
             assert_eq!(parent.name, family);
             assert_eq!(parent.family(), Some(family));
             assert_eq!(parent.degree(), Some(1));
@@ -464,5 +645,25 @@ mod tests {
         let ivls = ["1P", "2M", "3m", "4P", "5d", "6M", "7m"];
         let chroma = pcset::get(&ivls[..]).unwrap().chroma;
         assert_eq!(FAMILY_INDEX.get(&chroma), Some(&("harmonic major", 2)));
+    }
+
+    #[test]
+    fn test_every_name_and_alias_belongs_to_one_scale() {
+        let mut seen: HashSet<&str> = HashSet::new();
+        for &(_, name, aliases) in DATA {
+            for n in std::iter::once(&name).chain(aliases) {
+                assert!(seen.insert(n), "{n} names two scale types");
+            }
+            for alias in aliases {
+                assert_eq!(get(alias).unwrap().name, name);
+            }
+        }
+    }
+
+    #[test]
+    fn test_every_pitch_class_set_is_one_scale() {
+        let chromas: HashSet<&str> = all().iter().map(|s| s.chroma.as_str()).collect();
+        assert_eq!(chromas.len(), all().len());
+        assert_eq!(all().len(), DATA.len());
     }
 }

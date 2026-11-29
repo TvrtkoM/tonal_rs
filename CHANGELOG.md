@@ -39,6 +39,50 @@ the next major version.
   and `interval::get("4M")` are `None`, and `note::transpose("C4", "5m")` is `""` (was `G4`).
 - **Breaking** A minus sign without octave is not a note: `note::name("C-")` is `""` (was `C`),
   and `notation_scientific::parse("C-")` is `None`.
+- **Breaking** The chord dictionary is the one of tonal 6.18: `chord_type::all()` has 115
+  entries (was 106) and `chord_type::names()` has 44 (was 36). New types: `maj11` (`major
+  eleventh`), `maj7#9`, `mMaj11`, `mMaj13`, `mb6` (`minor flat sixth`), `m7b6`, `m9b6`, `Madd4`
+  (`1P 3M 4P 5P`) and `7susadd3` (`1P 3M 4P 5P 7m`). `chord::get("Cmaj11")` is a chord (it was
+  `None`), and `chord::extended("CMaj7")` now also lists `Cmaj7#9` and `Cmaj11`.
+- **Breaking** Chord types whose first alias changes, which changes `chord::get(..).symbol` and
+  the names `chord_detect::detect` returns: `mMaj7` (was `m/ma7`), so `detect(["C", "Eb", "G",
+  "B"])` is `CmMaj7` (was `Cm/ma7`); `7b9sus4` (was `b9sus`); `quartal` (was `4`). The old
+  symbols are still aliases, so `chord_type::get("m/ma7")` finds the same type.
+- **Breaking** A `b5` in a chord symbol lowers the fifth, so these aliases are removed from the
+  `#11` chord types: `chord_type::get("7b5b9")`, `"7b9b5"`, `"7b5b13"`, `"7b5#9"`, `"7#9b5"`,
+  `"9b5b13"`, `"7b5b9b13"`, `"M6b5"` and `"6b5"` are `None` (they named `7b9#11`, `7#11b13`,
+  `7#9#11`, `9#11b13`, `7b9b13#11` and `M6#11`, where the `#11` was an added note, not a
+  replacement of the fifth).
+- **Breaking** `m9b5` is `1P 3m 5d 7m 9M` (was `1P 2M 3m 5d 7m`, a second): `chord::get("Cm9b5")`
+  has the notes `C Eb Gb Bb D` (was `C D Eb Gb Bb`). It gains the aliases `h9` and `ø9`, and its
+  `ChordType::family` is still `HalfDiminished`.
+- **Breaking** `7#5` is named `seventh augmented fifth` (it had no name), so
+  `chord::get("C7#5").name` is `C seventh augmented fifth` (was `C`) and `chord_type::names()`
+  lists it.
+- **Breaking** Chord types gain aliases: `^13#11`, `maj7b5` and `^7b5` (`M7b5`), `-add4`
+  (`madd4`), `madd2`, `-add9` and `-add2` (`madd9`), `o^7` (`oM7`), `7susb9` (`7b9sus4`) and
+  `7susb9b13` (`7sus4b9b13`).
+- **Breaking** The scale dictionary is the one of tonal 6.18: `scale_type::all()` has 110
+  entries (was 92). `balinese` is an alias of the new name `neapolitan minor`:
+  `scale_type::get("balinese").unwrap().name` is `neapolitan minor`, `scale_type::names()` no
+  longer lists `balinese`, and `scale::get("C balinese")` is named `C neapolitan minor`.
+- **Breaking** New scale types complete the modes of four families, so `ScaleType::family`
+  and `ScaleType::degree` are `Some` for every mode. `harmonic major`: `dorian b5`, `phrygian
+  b4`, `mixolydian b2` (alias `mixolydian b9`), `lydian augmented #2` (alias `lydian #2 #5`) and
+  `locrian bb7`. `neapolitan major`: `lydian augmented dominant`, `locrian #2 b4` and `altered
+  bb3`. `neapolitan minor`: `lydian #6`, `mixolydian augmented`, `aeolian #4`, `locrian
+  dominant`, `ionian #2` and `ultralocrian bb3`. `double harmonic major`: `lydian #2 #6`,
+  `ultraphrygian`, `ionian augmented #2` and `locrian bb3 bb7`. Scale detection and
+  `chord::chord_scales` can now return them: `chord::chord_scales("C7b9")` also lists `phrygian
+  b4` and `mixolydian b2`.
+- **Breaking** Scale types gain aliases: `lydian b3` (`lydian diminished`), `lydian augmented
+  #6` (`leading whole tone`), `freygish` and `spanish gypsy` (`phrygian dominant`), `byzantine`
+  and `gypsy major` (`double harmonic major`).
+- **Breaking** `voicing_dictionary::LEFTHAND` (and `voicing_dictionary::all`) fixes three
+  voicings that held a wrong note: `69` is `3M 5P 6M 9M` (was `3M 5P 6A 9M`, so `C69` had `A#`
+  and now has `A`), `o7` is `1P 3m 5d 7d` and `5d 7d 8P 10m` (was `... 6M ...`, so `Co7` has
+  `Bbb`, not `A`), and `7#11` is `7m 9M 11A 13M` (was `... 13A`). `voicing::search`,
+  `voicing::get` and `voicing::sequence` return the fixed notes.
 
 ## [1.2.0] - 2026-11-29
 
