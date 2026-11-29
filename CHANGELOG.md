@@ -11,6 +11,21 @@ the next major version.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-29
+
+### Added
+
+- `chord_type::ChordFamily` (`Major`, `Minor`, `Dominant`, `HalfDiminished`, `Diminished`,
+  `Augmented`, `Suspended`, `Power`), with `chord_type::family` for a list of intervals and
+  `ChordType::family`. `m7b5` is `HalfDiminished`, and the `10m` of `quartal` makes it `Minor`.
+- `chord_type::complexity` and `ChordType::complexity`: how far a chord is from a plain triad,
+  counting each pitch class beyond three and each interval spelled outside the seven-step window
+  of the line of fifths that holds most of them. `m` is 0, `maj7` is 1, `7b9` is 4.
+- `ScaleType::family` and `ScaleType::degree`: the parent scale a scale type is a mode of
+  (`dorian` is the 2nd degree of `major`, `ritusen` the 4th of `major pentatonic`) and its
+  position in that family. Both are `None` for a scale that is no mode of a listed family
+  (`chromatic`).
+
 ## [1.1.0] - 2026-11-28
 
 ### Added
