@@ -26,6 +26,39 @@ pub struct ScaleType {
     pub aliases: Vec<String>,
 }
 
+impl ScaleType {
+    /// The name of the scale family this scale type is a mode of, such as
+    /// `"harmonic major"` for `dorian b5`. It is `Some` exactly when
+    /// [`degree`](ScaleType::degree) is.
+    ///
+    /// The family is the parent scale's name, found from the pitch classes
+    /// alone, so it is `None` for a scale that isn't a mode of a listed
+    /// family (`chromatic`).
+    ///
+    /// ```rust
+    /// use tonal_rs::scale_type;
+    /// assert_eq!(scale_type::get("dorian").unwrap().family(), Some("major"));
+    /// assert_eq!(scale_type::get("chromatic").unwrap().family(), None);
+    /// ```
+    pub fn family(&self) -> Option<&'static str> {
+        FAMILY_INDEX.get(&self.chroma).map(|&(family, _)| family)
+    }
+
+    /// The 1-based position of this scale type among the modes of its
+    /// [`family`](ScaleType::family): 1 for the parent scale itself, 2 for its
+    /// second mode, and so on. It is `Some` exactly when `family` is.
+    ///
+    /// ```rust
+    /// use tonal_rs::scale_type;
+    /// assert_eq!(scale_type::get("major").unwrap().degree(), Some(1));
+    /// assert_eq!(scale_type::get("minor").unwrap().degree(), Some(6));
+    /// assert_eq!(scale_type::get("chromatic").unwrap().degree(), None);
+    /// ```
+    pub fn degree(&self) -> Option<u32> {
+        FAMILY_INDEX.get(&self.chroma).map(|&(_, degree)| degree)
+    }
+}
+
 impl Named for ScaleType {
     fn name(&self) -> std::borrow::Cow<'_, str> {
         Cow::from(self.name.as_str())
@@ -114,6 +147,31 @@ pub fn all() -> &'static [ScaleType] {
 pub fn keys() -> Vec<&'static str> {
     DICTIONARY.index.keys().map(|k| k.as_str()).collect()
 }
+
+// The parent scale of each family of modes: (intervals, name).
+const FAMILIES: &[(&str, &str)] = &[
+    ("1P 2M 3M 4P 5P 6M 7M", "major"),
+    ("1P 2M 3m 4P 5P 6M 7M", "melodic minor"),
+    ("1P 2M 3m 4P 5P 6m 7M", "harmonic minor"),
+    ("1P 2M 3M 4P 5P 6m 7M", "harmonic major"),
+    ("1P 2m 3m 4P 5P 6M 7M", "neapolitan major"),
+    ("1P 2m 3m 4P 5P 6m 7M", "neapolitan minor"),
+    ("1P 2m 3M 4P 5P 6m 7M", "double harmonic major"),
+    ("1P 2M 3M 5P 6M", "major pentatonic"),
+];
+
+// chroma -> (family name, 1-based degree), for every rotation of every family
+// parent. Looked up by chroma, so a mode the dictionary lacks matches nothing.
+static FAMILY_INDEX: LazyLock<HashMap<String, (&'static str, u32)>> = LazyLock::new(|| {
+    let mut index = HashMap::new();
+    for &(ivls, family) in FAMILIES {
+        let refs: Vec<&str> = ivls.split(' ').collect();
+        for (i, chroma) in pcset::modes(&refs[..], true).into_iter().enumerate() {
+            let _ = index.insert(chroma, (family, i as u32 + 1));
+        }
+    }
+    index
+});
 
 // Format: (intervals, name, aliases)
 #[rustfmt::skip]
@@ -326,5 +384,85 @@ mod tests {
                 "altered",
             ]
         );
+    }
+
+    #[test]
+    fn test_family_and_degree() {
+        let ritusen = get("ritusen").unwrap();
+        assert_eq!(ritusen.family(), Some("major pentatonic"));
+        assert_eq!(ritusen.degree(), Some(4));
+        let balinese = get("balinese").unwrap();
+        assert_eq!(balinese.family(), Some("neapolitan minor"));
+        assert_eq!(balinese.degree(), Some(1));
+        let chromatic = get("chromatic").unwrap();
+        assert_eq!(chromatic.family(), None);
+        assert_eq!(chromatic.degree(), None);
+    }
+
+    #[test]
+    fn test_family_modes_in_degree_order() {
+        let mut families: HashMap<&str, Vec<(u32, &str)>> = HashMap::new();
+        for scale in all() {
+            if let (Some(family), Some(degree)) = (scale.family(), scale.degree()) {
+                families
+                    .entry(family)
+                    .or_default()
+                    .push((degree, scale.name.as_str()));
+            }
+        }
+        let modes = |family: &str| {
+            let mut v = families[family].clone();
+            v.sort();
+            v
+        };
+        let names = |family: &str| modes(family).iter().map(|m| m.1).collect::<Vec<_>>();
+        assert_eq!(
+            names("major"),
+            [
+                "major",
+                "dorian",
+                "phrygian",
+                "lydian",
+                "mixolydian",
+                "minor",
+                "locrian"
+            ]
+        );
+        assert_eq!(modes("major")[5], (6, "minor"));
+        assert_eq!(
+            names("harmonic minor"),
+            [
+                "harmonic minor",
+                "locrian 6",
+                "major augmented",
+                "dorian #4",
+                "phrygian dominant",
+                "lydian #9",
+                "ultralocrian",
+            ]
+        );
+        assert_eq!(names("melodic minor")[6], "altered");
+    }
+
+    #[test]
+    fn test_family_is_the_name_of_its_first_mode() {
+        for scale in all() {
+            let Some(family) = scale.family() else {
+                continue;
+            };
+            // a family's parent may be listed under another name
+            let Some(parent) = get(family) else { continue };
+            assert_eq!(parent.name, family);
+            assert_eq!(parent.family(), Some(family));
+            assert_eq!(parent.degree(), Some(1));
+        }
+    }
+
+    #[test]
+    fn test_family_matches_by_pitch_classes() {
+        // a dorian b5 spelled out matches whatever the dictionary calls it
+        let ivls = ["1P", "2M", "3m", "4P", "5d", "6M", "7m"];
+        let chroma = pcset::get(&ivls[..]).unwrap().chroma;
+        assert_eq!(FAMILY_INDEX.get(&chroma), Some(&("harmonic major", 2)));
     }
 }

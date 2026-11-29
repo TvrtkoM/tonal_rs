@@ -5,9 +5,12 @@
 //! [`all`]. This is the abstract counterpart to the [`chord`](crate::chord)
 //! module, which pairs a chord type with a tonic.
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 
-use crate::pcset;
+use crate::{pcset, pitch_interval::interval};
 
 /// The broad quality of a chord, derived from its intervals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,6 +26,50 @@ pub enum ChordQuality {
     Diminished,
     /// None of the above.
     Unknown,
+}
+
+/// The family of a chord, from its third, fifth and seventh.
+///
+/// `Display` prints tonal's names: `major`, `minor`, `dominant`,
+/// `half-diminished`, `diminished`, `augmented`, `suspended` and `power`.
+///
+/// ```rust
+/// use tonal_rs::chord_type::ChordFamily;
+/// assert_eq!(ChordFamily::HalfDiminished.to_string(), "half-diminished");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChordFamily {
+    /// A major third, and no minor seventh or augmented fifth.
+    Major,
+    /// A minor third and a fifth that isn't diminished.
+    Minor,
+    /// A minor seventh over a major third, or over no third at all.
+    Dominant,
+    /// A minor third, a diminished fifth and a minor seventh.
+    HalfDiminished,
+    /// A diminished fifth, with a minor third (and no minor seventh) or with no third.
+    Diminished,
+    /// An augmented fifth over a major third (no minor seventh), or over no third.
+    Augmented,
+    /// No third, but a second, fourth or eleventh.
+    Suspended,
+    /// None of the above, such as a root with a perfect fifth.
+    Power,
+}
+
+impl std::fmt::Display for ChordFamily {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ChordFamily::Major => "major",
+            ChordFamily::Minor => "minor",
+            ChordFamily::Dominant => "dominant",
+            ChordFamily::HalfDiminished => "half-diminished",
+            ChordFamily::Diminished => "diminished",
+            ChordFamily::Augmented => "augmented",
+            ChordFamily::Suspended => "suspended",
+            ChordFamily::Power => "power",
+        })
+    }
 }
 
 /// A chord type: an abstract chord (its intervals) without a tonic.
@@ -43,6 +90,35 @@ pub struct ChordType {
     pub intervals: Vec<String>,
     /// The chord symbols/abbreviations, e.g. `["maj7", "Δ", …]`.
     pub aliases: Vec<String>,
+}
+
+impl ChordType {
+    /// The chord family, computed from [`intervals`](ChordType::intervals) with
+    /// [`family`]. A type without intervals (not a dictionary entry) is
+    /// [`ChordFamily::Power`].
+    ///
+    /// ```rust
+    /// use tonal_rs::chord_type::{self, ChordFamily};
+    /// assert_eq!(chord_type::get("m7b5").unwrap().family(), ChordFamily::HalfDiminished);
+    /// assert_eq!(chord_type::get("7").unwrap().family(), ChordFamily::Dominant);
+    /// ```
+    pub fn family(&self) -> ChordFamily {
+        let ivls: Vec<&str> = self.intervals.iter().map(String::as_str).collect();
+        family(&ivls).unwrap_or(ChordFamily::Power)
+    }
+
+    /// How far the chord is from a plain triad, computed from
+    /// [`intervals`](ChordType::intervals) with [`complexity`].
+    ///
+    /// ```rust
+    /// use tonal_rs::chord_type;
+    /// assert_eq!(chord_type::get("m").unwrap().complexity(), 0);
+    /// assert_eq!(chord_type::get("7b9").unwrap().complexity(), 4);
+    /// ```
+    pub fn complexity(&self) -> u32 {
+        let ivls: Vec<&str> = self.intervals.iter().map(String::as_str).collect();
+        complexity(&ivls)
+    }
 }
 
 struct Dictionary {
@@ -115,6 +191,112 @@ fn build_dictionary() -> Dictionary {
         chords: sorted,
         index,
     }
+}
+
+/// The chord family of a list of intervals, or `None` for an empty list.
+///
+/// Only the third (`3` or `10`), the fifth, the seventh and the suspended
+/// intervals (`2`, `4`, `11`) count.
+///
+/// ```rust
+/// use tonal_rs::chord_type::{family, ChordFamily};
+/// assert_eq!(family(&["1P", "3M", "5P", "7m"]), Some(ChordFamily::Dominant));
+/// assert_eq!(family(&["1P", "3m", "5d", "7m"]), Some(ChordFamily::HalfDiminished));
+/// assert_eq!(family(&["1P", "5P"]), Some(ChordFamily::Power));
+/// assert_eq!(family(&[]), None);
+/// ```
+pub fn family(intervals: &[&str]) -> Option<ChordFamily> {
+    if intervals.is_empty() {
+        return None;
+    }
+    // the quality letter of the first interval whose number is one of `nums`
+    let find = |nums: &[i32]| {
+        intervals
+            .iter()
+            .find(|ivl| leading_int(ivl).is_some_and(|n| nums.contains(&n)))
+            .and_then(|ivl| ivl.chars().last())
+    };
+    let third = find(&[3, 10]);
+    let fifth = find(&[5]);
+    let seventh = find(&[7]);
+    Some(match third {
+        Some('M') => {
+            if seventh == Some('m') {
+                ChordFamily::Dominant
+            } else if fifth == Some('A') {
+                ChordFamily::Augmented
+            } else {
+                ChordFamily::Major
+            }
+        }
+        Some('m') => {
+            if fifth != Some('d') {
+                ChordFamily::Minor
+            } else if seventh == Some('m') {
+                ChordFamily::HalfDiminished
+            } else {
+                ChordFamily::Diminished
+            }
+        }
+        _ if find(&[2, 4, 11]).is_some() => ChordFamily::Suspended,
+        _ if seventh == Some('m') => ChordFamily::Dominant,
+        _ if seventh == Some('M') => ChordFamily::Major,
+        _ if fifth == Some('d') => ChordFamily::Diminished,
+        _ if fifth == Some('A') => ChordFamily::Augmented,
+        _ => ChordFamily::Power,
+    })
+}
+
+// The integer a string starts with (an optional sign, then digits), like
+// JavaScript's `parseInt`.
+fn leading_int(s: &str) -> Option<i32> {
+    let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+    let len = digits.bytes().take_while(u8::is_ascii_digit).count();
+    if len == 0 {
+        return None;
+    }
+    let n: i32 = digits[..len].parse().ok()?;
+    Some(if s.starts_with('-') { -n } else { n })
+}
+
+/// How far a set of intervals is from a plain triad.
+///
+/// Each distinct pitch class beyond three adds 1, and each interval spelled
+/// outside the seven-step window of the line of fifths that holds most of
+/// them adds 2. The spelling matters: `1P 3M 5d` is 2, `1P 3M 4A` is 0.
+/// Names that aren't intervals are ignored.
+///
+/// ```rust
+/// use tonal_rs::chord_type::complexity;
+/// assert_eq!(complexity(&["1P", "3M", "5P"]), 0);
+/// assert_eq!(complexity(&["1P", "3M", "5P", "7M", "9M"]), 2);
+/// assert_eq!(complexity(&["1P", "3m", "5d", "7d"]), 3);
+/// assert_eq!(complexity(&["1P", "x"]), 0);
+/// ```
+pub fn complexity(intervals: &[&str]) -> u32 {
+    let ivls: Vec<_> = intervals.iter().filter_map(|name| interval(name)).collect();
+    let chromas: HashSet<i32> = ivls.iter().map(|i| i.chroma).collect();
+    let added = chromas.len().saturating_sub(3) as u32;
+    let mut fifths: Vec<i32> = ivls.iter().map(|i| i.coord.0).collect();
+    fifths.sort_unstable();
+    fifths.dedup();
+    added + 2 * outside_major_scale(&fifths)
+}
+
+// How many positions on the line of fifths fall outside the seven-position
+// window that holds the most of them.
+fn outside_major_scale(fifths: &[i32]) -> u32 {
+    let inside = fifths
+        .iter()
+        .map(|&low| {
+            fifths
+                .iter()
+                .filter(|&&f| f >= low && f as i64 <= low as i64 + 6)
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    (fifths.len() - inside) as u32
 }
 
 /// Look up a chord type by name, alias/symbol, chroma or set number (as a
@@ -356,5 +538,186 @@ mod tests {
                 assert!(w[0] < w[1], "intervals not ascending in {ivls:?}");
             }
         }
+    }
+
+    fn families(symbols: &str) -> Vec<ChordFamily> {
+        symbols
+            .split(' ')
+            .map(|s| {
+                get(s)
+                    .unwrap_or_else(|| panic!("no chord type {s}"))
+                    .family()
+            })
+            .collect()
+    }
+
+    fn complexities(symbols: &str) -> Vec<u32> {
+        symbols
+            .split(' ')
+            .map(|s| {
+                get(s)
+                    .unwrap_or_else(|| panic!("no chord type {s}"))
+                    .complexity()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_family() {
+        let all_are = |family: ChordFamily, symbols: &str| {
+            let n = symbols.split(' ').count();
+            assert_eq!(families(symbols), vec![family; n], "{symbols}");
+        };
+        all_are(
+            ChordFamily::Major,
+            "M maj7 6 69 add9 maj9 maj13 maj#4 M7b5 Mb5",
+        );
+        all_are(
+            ChordFamily::Minor,
+            "m m7 m6 mMaj7 m9 m11 m13 madd9 m#5 m7#5",
+        );
+        all_are(
+            ChordFamily::Dominant,
+            "7 9 13 7b9 7#9 7#11 7b5 7#5 aug7 7alt alt7 7no5",
+        );
+        all_are(ChordFamily::HalfDiminished, "m7b5");
+        all_are(ChordFamily::Diminished, "dim dim7 oM7 o7M7");
+        all_are(ChordFamily::Augmented, "aug maj7#5 maj9#5 +add9");
+        all_are(
+            ChordFamily::Suspended,
+            "sus4 sus2 sus24 7sus4 9sus4 13sus4 7b9sus 11 11b9",
+        );
+        all_are(ChordFamily::Power, "5");
+        // spelled with a minor third (10m)
+        assert_eq!(get("quartal").unwrap().family(), ChordFamily::Minor);
+    }
+
+    #[test]
+    fn test_family_from_intervals() {
+        assert_eq!(family(&[]), None);
+        assert_eq!(family(&["1P", "5P"]), Some(ChordFamily::Power));
+        assert_eq!(family(&["1P", "3M", "5A"]), Some(ChordFamily::Augmented));
+        assert_eq!(family(&["1P", "5d", "7m"]), Some(ChordFamily::Dominant));
+        assert_eq!(family(&["1P", "5d", "7M"]), Some(ChordFamily::Major));
+        assert_eq!(family(&["1P", "5d"]), Some(ChordFamily::Diminished));
+        assert_eq!(family(&["1P", "5A"]), Some(ChordFamily::Augmented));
+        assert_eq!(family(&["1P", "7m"]), Some(ChordFamily::Dominant));
+        assert_eq!(family(&["1P", "7M"]), Some(ChordFamily::Major));
+    }
+
+    #[test]
+    fn test_family_display() {
+        let shown: Vec<String> = [
+            ChordFamily::Major,
+            ChordFamily::Minor,
+            ChordFamily::Dominant,
+            ChordFamily::HalfDiminished,
+            ChordFamily::Diminished,
+            ChordFamily::Augmented,
+            ChordFamily::Suspended,
+            ChordFamily::Power,
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+        assert_eq!(
+            shown,
+            [
+                "major",
+                "minor",
+                "dominant",
+                "half-diminished",
+                "diminished",
+                "augmented",
+                "suspended",
+                "power",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_family_of_a_type_without_intervals_is_power() {
+        let mut t = get("major").unwrap().clone();
+        t.intervals.clear();
+        assert_eq!(t.family(), ChordFamily::Power);
+        assert_eq!(t.complexity(), 0);
+    }
+
+    #[test]
+    fn test_every_chord_type_has_a_family() {
+        for t in all() {
+            let ivls: Vec<&str> = t.intervals.iter().map(String::as_str).collect();
+            assert_eq!(family(&ivls), Some(t.family()), "{}", t.name);
+        }
+    }
+
+    #[test]
+    fn test_complexity_triads_and_sevenths() {
+        assert_eq!(complexities("M m dim sus4 sus2 5"), [0; 6]);
+        assert_eq!(complexities("maj7 7 m7 m7b5 6 m6 add9 7sus4"), [1; 8]);
+    }
+
+    #[test]
+    fn test_complexity_chromatic_notes_count_2() {
+        let table: &[(&str, u32)] = &[
+            ("aug", 2),
+            ("Mb5", 2),
+            ("m#5", 2),
+            ("dim7", 3),
+            ("mMaj7", 3),
+            ("maj7#5", 3),
+            ("7#5", 3),
+            ("7b9", 4),
+            ("7#9", 4),
+            ("7#11", 4),
+            ("7#5#9", 6),
+            ("7b9#11", 7),
+            ("13b9#11", 8),
+            ("7#9#11b13", 10),
+        ];
+        for &(symbol, expected) in table {
+            assert_eq!(get(symbol).unwrap().complexity(), expected, "{symbol}");
+        }
+    }
+
+    #[test]
+    fn test_complexity_diatonic_extensions_count_1() {
+        assert_eq!(
+            complexities("maj9 9 m9 69 maj#4 13 maj13 m11"),
+            [2, 2, 2, 2, 2, 3, 3, 3]
+        );
+    }
+
+    #[test]
+    fn test_complexity_from_intervals() {
+        // the spelling matters, not only the pitch classes:
+        // C E Gb has a chromatic note, C E F# is in G major
+        assert_eq!(complexity(&["1P", "3M", "5d"]), 2);
+        assert_eq!(complexity(&["1P", "3M", "4A"]), 0);
+        assert_eq!(complexity(&["1P", "3M", "5P", "7M", "9M"]), 2);
+        assert_eq!(complexity(&["1P", "3m", "5d", "7d"]), 3);
+        assert_eq!(complexity(&["1P", "3M", "5P", "8P"]), 0);
+        assert_eq!(complexity(&["1P", "x"]), 0);
+        assert_eq!(complexity(&[]), 0);
+    }
+
+    #[test]
+    fn test_complexity_sort() {
+        let mut sorted: Vec<&ChordType> = all().iter().collect();
+        sorted.sort_by_key(|t| t.complexity());
+        let of = |c: u32| -> Vec<&str> {
+            sorted
+                .iter()
+                .filter(|t| t.complexity() == c)
+                .map(|t| t.aliases[0].as_str())
+                .collect()
+        };
+        for s in ["M", "m", "dim", "sus4", "sus2", "5"] {
+            assert!(of(0).contains(&s), "{s}");
+        }
+        for s in ["maj7", "7", "m7", "m7b5", "6", "m6"] {
+            assert!(of(1).contains(&s), "{s}");
+        }
+        assert_eq!(sorted.last().unwrap().complexity(), 10);
     }
 }
