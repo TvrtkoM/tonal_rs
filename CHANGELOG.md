@@ -11,6 +11,31 @@ the next major version.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-29
+
+### Added
+
+- `chord::get` and `chord::get_chord` read a symbol that isn't listed but is a listed type
+  followed by alteration tokens, bare or in parentheses: `Cm7b5b9`, `C7(b9,#9)`, `C7(no3)`, `Cdim(maj7)`,
+  `C(add9)`, `Cmaj7sus4`, `C7sus2`. `Co9` and `Cdim11` are diminished ninth and eleventh chords
+  (`Co9` is `C Eb Gb Bbb D`), and qualifiers can be separated by spaces (`Cm7 b9` is `Cm7b9`).
+  These were `None`. A composed symbol is kept as written, and a composed type without a long
+  name is named by its symbol (`Cm7b5b9`). The functions that take a chord name
+  (`chord::notes`, `chord::chord_scales`, `chord::degrees`, `voicing_dictionary::lookup`, …)
+  accept them too.
+- `chord::get("N.C.")` (also `NC`, `n.c.`) is "no chord": a `Chord` of kind `no chord` with
+  symbol `N.C.`, no notes and no intervals (was `None`).
+- `Chord::family` and `Chord::complexity`, computed from the chord type (`None` for `N.C.`).
+- `roman_numeral::get` reads applied chords: `V7/V` is the `2M` degree, with chord type `7` and
+  the new `RomanNumeral::of` `V`; they can nest (`V/V/V` is `6M`). It also reads chord types
+  that contain an `i` or a `v` (`viidim7`, `iimin7`). These were `None`, and
+  `roman_numeral::tokenize` gave empty strings for them.
+- `roman_numeral::tokenize_applied`: `(name, acc, roman, chord_type, of)`.
+- `progression::from_roman_numerals` builds applied chords and numerals with an `i` or a `v` in
+  the chord type, which gave `""`: `V7/V` is `D7`, `V7(b9)/V` is `D7(b9)`, `viidim7` is `Bdim7`,
+  `Idim/E` is `Cdim/E`. In those, a lowercase numeral is minor when its chord type has a minor
+  form (`ii/V` is `Am`, `viio7/V` is `F#o7`), and an unknown chord type gives `""`.
+
 ## [1.2.0] - 2026-11-29
 
 ### Added

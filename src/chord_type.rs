@@ -128,7 +128,8 @@ struct Dictionary {
 
 static DICTIONARY: LazyLock<Dictionary> = LazyLock::new(build_dictionary);
 
-fn get_quality(intervals: &[&str]) -> ChordQuality {
+// The broad quality of a list of intervals, as the dictionary computes it.
+pub(crate) fn get_quality(intervals: &[&str]) -> ChordQuality {
     let has = |i: &str| intervals.contains(&i);
     if has("5A") {
         ChordQuality::Augmented
