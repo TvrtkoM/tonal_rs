@@ -6,10 +6,20 @@
 //! `notes`, `intervals`, `symbol` and related data. Other functions transpose
 //! chords ([`transpose`]), map degrees to notes ([`degrees`], [`steps`]), and
 //! find related chords and scales ([`extended`], [`reduced`], [`chord_scales`]).
+//!
+//! A symbol that isn't listed can be a listed type with alterations
+//! (`"Cm7b5b9"`, `"C7(b9,#9)"`, `"C7(no3)"`, `"Co9"`), with or without spaces
+//! between them (`"Cm7 b9"` is `"Cm7b9"`). `"N.C."` ("no chord") is a chord
+//! without notes.
+
+mod compose;
 
 use std::borrow::Cow;
 
-use crate::chord_type::{ChordQuality, ChordType, all as chord_types, get as get_chord_type};
+use crate::chord_type::{
+    ChordFamily, ChordQuality, ChordType, all as chord_types, complexity, family,
+    get as get_chord_type,
+};
 use crate::interval::subtract;
 use crate::note::distance;
 use crate::pcset::{is_subset_of, is_superset_of};
@@ -29,17 +39,19 @@ pub struct Chord {
     pub(crate) name: String,
     pub(crate) quality: ChordQuality,
     pub(crate) set_num: i32,
-    pub(crate) chroma: &'static str,
-    pub(crate) normalized: &'static str,
+    pub(crate) chroma: String,
+    pub(crate) normalized: String,
     pub(crate) intervals: Vec<String>,
-    pub(crate) aliases: &'static [String],
+    pub(crate) aliases: Vec<String>,
     pub(crate) tonic: String,
-    pub(crate) kind: &'static str,
+    pub(crate) kind: String,
     pub(crate) root: String,
     pub(crate) bass: String,
     pub(crate) root_degree: Option<i32>,
     pub(crate) symbol: String,
     pub(crate) notes: Vec<String>,
+    pub(crate) family: Option<ChordFamily>,
+    pub(crate) complexity: u32,
 }
 
 /// A borrowing, fully public view of a [`Chord`]'s fields, returned by
@@ -96,11 +108,11 @@ impl Chord {
             intervals: &self.intervals,
             quality: self.quality,
             set_num: self.set_num,
-            chroma: self.chroma,
-            normalized: self.normalized,
-            aliases: self.aliases,
+            chroma: &self.chroma,
+            normalized: &self.normalized,
+            aliases: &self.aliases,
             tonic: self.tonic.as_str(),
-            kind: self.kind,
+            kind: &self.kind,
             root: self.root.as_str(),
             bass: self.bass.as_str(),
             root_degree: self.root_degree,
@@ -108,6 +120,64 @@ impl Chord {
             notes: &self.notes,
         }
     }
+
+    /// The chord family, from the intervals of its chord type (not of the
+    /// inversion). `None` only for "no chord" (`N.C.`).
+    ///
+    /// ```rust
+    /// use tonal_rs::chord;
+    /// use tonal_rs::chord_type::ChordFamily;
+    /// assert_eq!(chord::get("Dm7b5").unwrap().family(), Some(ChordFamily::HalfDiminished));
+    /// assert_eq!(chord::get("C7(no3)").unwrap().family(), Some(ChordFamily::Dominant));
+    /// assert_eq!(chord::get("N.C.").unwrap().family(), None);
+    /// ```
+    pub fn family(&self) -> Option<ChordFamily> {
+        self.family
+    }
+
+    /// How far the chord type is from a plain triad, as
+    /// [`chord_type::complexity`](crate::chord_type::complexity) counts it.
+    ///
+    /// ```rust
+    /// use tonal_rs::chord;
+    /// assert_eq!(chord::get("Cmaj7").unwrap().complexity(), 1);
+    /// assert_eq!(chord::get("Cm7b5b9").unwrap().complexity(), 2);
+    /// ```
+    pub fn complexity(&self) -> u32 {
+        self.complexity
+    }
+
+    // "No chord", as `N.C.` is written in charts: a chord without notes
+    fn no_chord() -> Chord {
+        Chord {
+            name: "no chord".to_string(),
+            quality: ChordQuality::Unknown,
+            set_num: 0,
+            chroma: String::new(),
+            normalized: String::new(),
+            intervals: vec![],
+            aliases: vec!["N.C.".to_string(), "NC".to_string()],
+            tonic: String::new(),
+            kind: "no chord".to_string(),
+            root: String::new(),
+            bass: String::new(),
+            root_degree: None,
+            symbol: "N.C.".to_string(),
+            notes: vec![],
+            family: None,
+            complexity: 0,
+        }
+    }
+}
+
+// `N.C.`, `NC`, `n.c.`: the ways "no chord" is written
+fn is_no_chord(name: &str) -> bool {
+    let rest = name.strip_prefix(['N', 'n']).unwrap_or("x");
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    let Some(rest) = rest.strip_prefix(['C', 'c']) else {
+        return false;
+    };
+    rest.is_empty() || rest == "."
 }
 
 fn tokenize_bass(note: &str, chord: &str) -> ChordNameTokens {
@@ -164,17 +234,20 @@ fn up_octave(interval: &str) -> String {
     }
 }
 
+// The chord name. With `by_symbol`, a type without a long name is named by
+// that symbol ("Cm7b5b9"); without it, by the tonic and a space.
 fn chord_name(
     chord_type: &ChordType,
+    by_symbol: Option<&str>,
     root: Option<&Note>,
     bass_pc: &str,
     tonic_pc: &str,
 ) -> String {
     let has_bass = !bass_pc.is_empty() && bass_pc != tonic_pc;
-    let tonic_name = if !tonic_pc.is_empty() {
-        format!("{} ", tonic_pc)
-    } else {
-        String::new()
+    let label = match by_symbol {
+        Some(symbol) if chord_type.name.is_empty() => format!("{tonic_pc}{symbol}"),
+        _ if tonic_pc.is_empty() => chord_type.name.clone(),
+        _ => format!("{tonic_pc} {}", chord_type.name),
     };
 
     let over = root.filter(|r| r.pc != tonic_pc).map(|r| r.pc.as_str());
@@ -184,23 +257,21 @@ fn chord_name(
         None => String::new(),
     };
 
-    format!("{}{}{}", tonic_name, chord_type.name, bass_name)
+    format!("{label}{bass_name}")
 }
 
-fn chord_symbol(
-    chord_type: &ChordType,
-    type_name: &str,
-    root: Option<&Note>,
-    bass_pc: &str,
-    tonic_pc: &str,
-) -> String {
-    let has_bass = !bass_pc.is_empty() && bass_pc != tonic_pc;
-    let type_name = if chord_type.aliases.iter().any(|a| a == type_name) {
+// The type part of the symbol: as written when it is an alias of the type or
+// a composed symbol, the type's first alias otherwise
+fn symbol_type_name<'a>(chord_type: &'a ChordType, type_name: &'a str, composed: bool) -> &'a str {
+    if composed || chord_type.aliases.iter().any(|a| a == type_name) {
         type_name
     } else {
         chord_type.aliases.first().map(|a| a.as_str()).unwrap_or("")
-    };
+    }
+}
 
+fn chord_symbol(type_name: &str, root: Option<&Note>, bass_pc: &str, tonic_pc: &str) -> String {
+    let has_bass = !bass_pc.is_empty() && bass_pc != tonic_pc;
     let over = root.filter(|r| r.pc != tonic_pc).map(|r| r.pc.as_str());
     let bass_symbol = match over {
         Some(pc) => format!("/{pc}"),
@@ -231,15 +302,41 @@ fn process_intervals(
     intervals
 }
 
+// The chord type of a type name: a listed type, or one composed from a listed
+// type and alteration tokens, retried without spaces ("m7 b9" is "m7b9").
+// Returns the type, the type name it was found by, and whether it is composed.
+fn resolve_type(type_name: &str) -> Option<(Cow<'static, ChordType>, Cow<'_, str>, bool)> {
+    let find = |name: &str| match get_chord_type(name) {
+        Some(listed) => Some((Cow::Borrowed(listed), false)),
+        None => compose::compose_chord_type(name).map(|t| (Cow::Owned(t), true)),
+    };
+    if let Some((t, composed)) = find(type_name) {
+        return Some((t, Cow::Borrowed(type_name), composed));
+    }
+    let compact: String = type_name.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact == type_name {
+        return None;
+    }
+    let (t, composed) = find(&compact)?;
+    Some((t, Cow::Owned(compact), composed))
+}
+
 /// Build a [`Chord`] from an explicit type name, tonic and bass.
 ///
 /// The low-level constructor behind [`get`]. `type_name` is a chord type or
 /// symbol; `optional_tonic` and `optional_bass` are note names (or `None`).
 /// Returns `None` for an unknown type or invalid note.
 ///
+/// A type name that isn't listed can be a listed type with alterations
+/// (`"m7b5b9"`, `"7(b9,#9)"`), with or without spaces between them
+/// (`"m7 b9"`). Without tonic and bass, `"N.C."` (or `"NC"`) is "no chord":
+/// a chord without notes.
+///
 /// ```rust
 /// use tonal_rs::chord;
 /// assert_eq!(chord::get_chord("maj7", Some("C"), None).unwrap().parts().symbol, "Cmaj7");
+/// assert_eq!(chord::get_chord("m7 b9", Some("D"), None).unwrap().parts().symbol, "Dm7b9");
+/// assert_eq!(chord::get_chord("N.C.", None, None).unwrap().parts().kind, "no chord");
 /// assert!(chord::get_chord("nope", Some("C"), None).is_none());
 /// ```
 pub fn get_chord(
@@ -247,20 +344,26 @@ pub fn get_chord(
     optional_tonic: Option<&str>,
     optional_bass: Option<&str>,
 ) -> Option<Chord> {
-    let chord_type = get_chord_type(type_name);
+    let has_tonic_arg = optional_tonic.is_some_and(|s| !s.is_empty());
+    let has_bass_arg = optional_bass.is_some_and(|s| !s.is_empty());
+    if !has_tonic_arg && !has_bass_arg && is_no_chord(type_name) {
+        return Some(Chord::no_chord());
+    }
+
+    let (chord_type, found_name, composed) = resolve_type(type_name)?;
+    // A listed type found as written is named by the tonic and the type's long
+    // name; a composed or compacted one without a long name, by its symbol
+    let as_written = !composed && found_name == type_name;
+
     let tonic = optional_tonic.and_then(|s| s.into_note());
     let bass = optional_bass.and_then(|s| s.into_note());
 
-    let tonic_ref = tonic.as_ref();
-    let bass_ref = bass.as_ref();
-
-    let chord_type = chord_type?;
-
-    if (optional_tonic.is_some_and(|s| !s.is_empty()) && tonic.is_none())
-        || (optional_bass.is_some_and(|s| !s.is_empty()) && bass.is_none())
-    {
+    if (has_tonic_arg && tonic.is_none()) || (has_bass_arg && bass.is_none()) {
         return None;
     }
+
+    let tonic_ref = tonic.as_ref();
+    let bass_ref = bass.as_ref();
 
     let tonic_pc = tonic_ref.map_or("", |t| &t.pc[..]);
     let bass_pc = bass_ref.map_or("", |b| &b.pc[..]);
@@ -290,17 +393,21 @@ pub fn get_chord(
         vec![]
     };
 
+    let type_ivls: Vec<&str> = chord_type.intervals.iter().map(String::as_str).collect();
+    let symbol_type = symbol_type_name(&chord_type, &found_name, composed);
+    let by_symbol = if as_written { None } else { Some(symbol_type) };
+
     Some(Chord {
-        name: chord_name(chord_type, root, bass_pc, tonic_pc),
-        symbol: chord_symbol(chord_type, type_name, root, bass_pc, tonic_pc),
+        name: chord_name(&chord_type, by_symbol, root, bass_pc, tonic_pc),
+        symbol: chord_symbol(symbol_type, root, bass_pc, tonic_pc),
         quality: chord_type.quality,
         set_num: chord_type.set_num,
-        chroma: chord_type.chroma.as_str(),
-        normalized: chord_type.normalized.as_str(),
+        chroma: chord_type.chroma.clone(),
+        normalized: chord_type.normalized.clone(),
         intervals,
-        aliases: &chord_type.aliases,
+        aliases: chord_type.aliases.clone(),
         tonic: tonic_pc.to_string(),
-        kind: chord_type.name.as_str(),
+        kind: chord_type.name.clone(),
         root: root.map_or(String::new(), |r| r.pc.clone()),
         bass: if has_bass {
             bass_pc.to_string()
@@ -309,6 +416,8 @@ pub fn get_chord(
         },
         root_degree: root_degree.map(|d| d as i32),
         notes,
+        family: family(&type_ivls),
+        complexity: complexity(&type_ivls),
     })
 }
 
@@ -356,10 +465,18 @@ impl IntoChord for (&str, &str, &str) {
 ///
 /// Returns `None` if the chord is not valid.
 ///
+/// A symbol that isn't listed can be a listed type with alterations
+/// (`"Cm7b5b9"`, `"C7(b9,#9)"`, `"Co9"`), kept as written in the symbol, with
+/// or without spaces between them (`"Cm7 b9"` is `"Cm7b9"`). `"N.C."` ("no
+/// chord") is a chord without notes.
+///
 /// ```rust
 /// use tonal_rs::chord;
 /// assert_eq!(chord::get("Cmaj7").unwrap().parts().notes.to_vec(), ["C", "E", "G", "B"]);
 /// assert_eq!(chord::get(("C", "maj7")).unwrap().parts().symbol, "Cmaj7");
+/// assert_eq!(chord::get("Cm7 b9").unwrap().parts().symbol, "Cm7b9");
+/// assert_eq!(chord::get("Co9").unwrap().parts().notes.to_vec(), ["C", "Eb", "Gb", "Bbb", "D"]);
+/// assert!(chord::get("N.C.").unwrap().parts().notes.is_empty());
 /// ```
 pub fn get<C: IntoChord>(src: C) -> Option<Chord> {
     src.into_chord()
@@ -405,7 +522,7 @@ pub fn chord_scales(name: &str) -> Vec<String> {
         return vec![];
     };
 
-    let is_chord_included = is_superset_of(chord.chroma);
+    let is_chord_included = is_superset_of(chord.chroma.as_str());
 
     scale_types()
         .iter()
@@ -428,7 +545,7 @@ pub fn extended(name: &str) -> Vec<String> {
         return vec![];
     };
 
-    let is_superset = is_superset_of(chord.chroma);
+    let is_superset = is_superset_of(chord.chroma.as_str());
 
     chord_types()
         .iter()
@@ -455,7 +572,7 @@ pub fn reduced(name: &str) -> Vec<String> {
         return vec![];
     };
 
-    let is_subset = is_subset_of(chord.chroma);
+    let is_subset = is_subset_of(chord.chroma.as_str());
 
     chord_types()
         .iter()
@@ -840,5 +957,363 @@ mod tests {
         let f = steps("aug", Some("C4"));
         let got: Vec<String> = [-3, -2, -1, 0, 1, 2, 3].map(&f).to_vec();
         assert_eq!(got, w("C3 E3 G#3 C4 E4 G#4 C5"));
+    }
+
+    fn n(symbol: &str) -> String {
+        get(symbol).map_or(String::from("<none>"), |c| c.notes.join(" "))
+    }
+
+    fn assert_none(symbols: &[&str]) {
+        for symbol in symbols {
+            assert!(get(*symbol).is_none(), "{symbol}");
+        }
+    }
+
+    #[test]
+    fn test_family_and_complexity() {
+        let c = get_chord("maj7", Some("G4"), Some("B4")).unwrap();
+        assert_eq!(c.family(), Some(ChordFamily::Major));
+        assert_eq!(c.complexity(), 1);
+        assert_eq!(get("dim").unwrap().family(), Some(ChordFamily::Diminished));
+        assert_eq!(get("dim").unwrap().complexity(), 0);
+        let cb = get("C/Bb").unwrap();
+        assert_eq!(cb.family(), Some(ChordFamily::Major));
+        assert_eq!(cb.complexity(), 0);
+        let family = |s: &str| get(s).unwrap().family().unwrap().to_string();
+        assert_eq!(family("Cmaj7/B"), "major");
+        assert_eq!(family("C7b9/E"), "dominant");
+        assert_eq!(family("Dm7b5"), "half-diminished");
+        assert_eq!(family("Cm7b5b9"), "half-diminished");
+        assert_eq!(family("C7(b9,#9)"), "dominant");
+        assert_eq!(family("C7(no3)"), "dominant");
+        assert_eq!(family("C(no3)"), "power");
+        assert_eq!(family("Cdim(maj7)"), "diminished");
+        assert_eq!(family("C7sus4b9"), "suspended");
+    }
+
+    #[test]
+    fn test_alteration_tokens() {
+        assert_eq!(n("Cm7b5b9"), "C Eb Gb Bb Db");
+        assert_eq!(n("Cm11b5"), "C Eb Gb Bb D F");
+        assert_eq!(n("C7b9#9#11b13"), "C E G Bb Db D# F# Ab");
+        assert_eq!(n("Cmaj7b9"), "C E G B Db");
+        assert_eq!(n("C7sus4b9"), "C F G Bb Db");
+        assert_eq!(n("C7+5"), "C E G# Bb");
+        assert_eq!(n("C9#4"), "C E G Bb D F#");
+        assert_eq!(n("Cmb6"), "C Eb G Ab");
+        assert_eq!(n("Cmaddb9"), "C Eb G Db");
+        assert_eq!(n("C7add11"), "C E G Bb F");
+    }
+
+    #[test]
+    fn test_sharp_11_keeps_the_fifth() {
+        assert_eq!(n("C7b9#11"), "C E G Bb Db F#");
+        assert_eq!(n("C7#9#11"), "C E G Bb D# F#");
+        assert_eq!(n("C6#11"), "C E G A F#");
+    }
+
+    #[test]
+    fn test_chart_qualities() {
+        assert_eq!(n("C-7b6"), "C Eb G Ab Bb");
+        assert_eq!(n("C-9b6"), "C Eb G Ab Bb D");
+        assert_eq!(n("C-add2"), "C Eb G D");
+        assert_eq!(n("C-add4"), "C Eb F G");
+        assert_eq!(n("C-b6"), "C Eb G Ab");
+        assert_eq!(n("C7susb9"), "C F G Bb Db");
+        assert_eq!(n("C7susb9b13"), "C F G Bb Db Ab");
+        assert_eq!(n("C^13#11"), "C E G B D F# A");
+        assert_eq!(n("C^7#9"), "C E G B D#");
+        assert_eq!(n("C^7b5"), "C E Gb B");
+        assert_eq!(n("Cadd4"), "C E F G");
+        assert_eq!(n("Co^7"), "C Eb Gb B");
+        assert_eq!(n("C7alt"), "C E G# Bb D#");
+    }
+
+    #[test]
+    fn test_altered_tone_replaces_natural() {
+        assert_eq!(n("C13b9"), "C E G Bb Db A");
+        assert_eq!(n("C9b9"), "C E G Bb Db");
+        assert_eq!(n("C9#9"), "C E G Bb D#");
+        assert_eq!(n("Cm11#11"), "C Eb G Bb D F#");
+        assert_eq!(n("C13b13"), "C E G Bb D Ab");
+        assert_eq!(n("Cmb5"), "C Eb Gb");
+        assert_eq!(n("C7#5b9"), "C E G# Bb Db");
+        // b13 and b6 keep the fifth
+        assert_eq!(n("Cm9b13"), "C Eb G Bb D Ab");
+    }
+
+    #[test]
+    fn test_tokens_in_parentheses() {
+        assert_eq!(n("C7(b9,#9)"), "C E G Bb Db D#");
+        assert_eq!(n("C7(b9, #9)"), "C E G Bb Db D#");
+        assert_eq!(n("C7(b9 #9)"), "C E G Bb Db D#");
+        assert_eq!(n("C7(b9#9)"), "C E G Bb Db D#");
+        assert_eq!(n("C7(b9)(#11)"), "C E G Bb Db F#");
+        assert_eq!(n("Cmaj7 (#11)"), "C E G B F#");
+        assert_eq!(n("C7(9,13)"), "C E G Bb D A");
+        assert_eq!(n("Cm7(11)"), "C Eb G Bb F");
+        assert_eq!(n("C7(13)"), "C E G Bb A");
+        assert_eq!(n("C6(9)"), "C E G A D");
+    }
+
+    #[test]
+    fn test_symbol_without_base_is_major_triad() {
+        assert_eq!(n("C(add9)"), "C E G D");
+        assert_eq!(n("C(b5)"), "C E Gb");
+        assert_eq!(n("C(#5)"), "C E G#");
+        assert_eq!(n("C(no3)"), "C G");
+        assert_eq!(n("C(maj7)"), "C E G B");
+    }
+
+    #[test]
+    fn test_omissions() {
+        assert_eq!(n("C7(no3)"), "C G Bb");
+        assert_eq!(n("Cmaj7(no3)"), "C G B");
+        assert_eq!(n("C9(no5)"), "C E Bb D");
+        assert_eq!(n("Cm7no5"), "C Eb Bb");
+        assert_eq!(n("C7#5no3"), "C G# Bb");
+    }
+
+    #[test]
+    fn test_suspensions_replace_the_third() {
+        assert_eq!(n("Cmaj7sus4"), "C F G B");
+        assert_eq!(n("Cmaj9sus4"), "C F G B D");
+        assert_eq!(n("Cmaj7sus2"), "C D G B");
+        assert_eq!(n("CM7sus2"), "C D G B");
+        assert_eq!(n("C7sus2"), "C D G Bb");
+        assert_eq!(n("C9sus2"), "C D G Bb D");
+        assert_eq!(n("C6sus4"), "C F G A");
+        assert_eq!(n("C6sus2"), "C D G A");
+        assert_eq!(n("Cmaj7sus"), "C F G B");
+        assert_eq!(n("C7(sus4)"), "C F G Bb");
+        assert_eq!(n("C7sus2b9"), "C D G Bb Db");
+        assert_eq!(n("Ebmaj7sus2/Bb"), "Bb D Eb F");
+        // the minor third is replaced too: the same chord as C7sus4
+        assert_eq!(n("Cm7sus4"), "C F G Bb");
+        assert_eq!(
+            get("Cm7sus4").unwrap().intervals,
+            get("C7sus4").unwrap().intervals
+        );
+    }
+
+    #[test]
+    fn test_suspensions_name_listed_types() {
+        let c = get("Cmaj7sus4").unwrap();
+        assert_eq!(c.aliases, get_chord_type("M7sus4").unwrap().aliases);
+        assert_eq!(c.symbol, "Cmaj7sus4");
+        let c = get("C7sus2").unwrap();
+        assert_eq!(c.kind, "");
+        assert_eq!(c.quality, ChordQuality::Unknown);
+        assert_none(&["C7addsus4", "C7sus3", "C7sus9", "Cmaj7sus5"]);
+    }
+
+    #[test]
+    fn test_major_seventh_token() {
+        assert_eq!(n("Cdim(maj7)"), "C Eb Gb B");
+        assert_eq!(n("Cm(maj7)"), "C Eb G B");
+        assert_eq!(n("Caug(maj7)"), "C E G# B");
+        assert_eq!(n("Cm9(^7)"), "C Eb G B D");
+        assert_eq!(n("Cdim7(maj7)"), "C Eb Gb B");
+        assert_eq!(n("C7(maj7)"), "C E G B");
+        assert_eq!(n("C6maj7"), "C E G A B");
+        // a bare major seventh can't replace a seventh: "C4maj7" is an octave
+        // written inside a chord name, not quartal plus maj7
+        assert_none(&["C7maj7", "C4maj7", "Cm7maj7", "C7^7", "C7M7"]);
+    }
+
+    #[test]
+    fn test_tokens_cant_double_an_interval() {
+        assert_none(&[
+            "Cmaj7maj7",
+            "Cmaj7(maj7)",
+            "Csus4sus4",
+            "Csus2sus2",
+            "C7sus4sus4",
+        ]);
+        assert_eq!(n("Csus2sus4"), "C D F G");
+    }
+
+    #[test]
+    fn test_diminished_ninth_and_eleventh() {
+        assert_eq!(n("Cdim9"), "C Eb Gb Bbb D");
+        assert_eq!(n("Co9"), "C Eb Gb Bbb D");
+        assert_eq!(n("C°9"), "C Eb Gb Bbb D");
+        assert_eq!(n("Cdim11"), "C Eb Gb Bbb D F");
+        assert_eq!(n("Co11"), "C Eb Gb Bbb D F");
+        assert_eq!(
+            get("Co9").unwrap().intervals,
+            get("Co7(9)").unwrap().intervals
+        );
+        assert_eq!(
+            get("Co11").unwrap().intervals,
+            get("Co7(9,11)").unwrap().intervals
+        );
+        let c = get("Co9").unwrap();
+        assert_eq!(c.symbol, "Co9");
+        assert_eq!(c.name, "Co9");
+        assert_eq!(c.kind, "");
+        assert_eq!(c.quality, ChordQuality::Diminished);
+        assert_eq!(c.family(), Some(ChordFamily::Diminished));
+        // more tokens can follow, and a bass
+        assert_eq!(n("Co9b13"), "C Eb Gb Bbb D Ab");
+        assert_eq!(n("Co11/Eb"), "Eb Gb Bbb D F C");
+        // without a number, or in parentheses, the 9 is added to the triad
+        assert_eq!(n("Co(9)"), "C Eb Gb D");
+        assert_eq!(n("Cdimadd9"), "C Eb Gb D");
+        // its 13th would be the diminished seventh
+        assert_none(&["Cdim13", "Co13", "C°13", "Co9(foo)", "Co91"]);
+    }
+
+    #[test]
+    fn test_qualifiers_separated_by_spaces() {
+        assert_eq!(get("Cm7 b9").unwrap().symbol, "Cm7b9");
+        assert_eq!(n("Cm7 b9"), n("Cm7b9"));
+        assert_eq!(n("Cmin maj7"), "C Eb G B");
+        assert_eq!(get("Cmin maj7").unwrap().kind, "minor/major seventh");
+        assert_eq!(n("Cmaj add 9"), "C E G D");
+        assert_eq!(n("C7(#5) b9"), "C E G# Bb Db");
+        assert_eq!(n("Co7 add11"), "C Eb Gb Bbb F");
+        assert_eq!(get("Cm7 b9/G").unwrap().symbol, "Cm7b9/G");
+        assert_eq!(get_chord("m7 b9", Some("D"), None).unwrap().symbol, "Dm7b9");
+        // names with spaces still work
+        assert_eq!(get("C major seventh").unwrap().symbol, "Cmaj7");
+        // and removing spaces doesn't make a chord of what isn't one
+        assert_none(&["C7 maj7", "C7 9", "Cm7 foo"]);
+    }
+
+    #[test]
+    fn test_composed_chord_properties() {
+        let c = get("Cm7b5b9").unwrap();
+        assert_eq!(c.name, "Cm7b5b9");
+        assert_eq!(c.symbol, "Cm7b5b9");
+        assert_eq!(c.tonic, "C");
+        assert_eq!(c.kind, "");
+        assert_eq!(c.root, "");
+        assert_eq!(c.bass, "");
+        assert_eq!(c.root_degree, None);
+        assert_eq!(c.set_num, 3362);
+        assert_eq!(c.chroma, "110100100010");
+        assert_eq!(c.normalized, "100010110100");
+        assert_eq!(c.quality, ChordQuality::Diminished);
+        assert_eq!(c.family(), Some(ChordFamily::HalfDiminished));
+        assert_eq!(c.complexity(), 2);
+        assert!(c.aliases.is_empty());
+        assert_eq!(c.intervals, ["1P", "3m", "5d", "7m", "9m"]);
+        assert_eq!(c.notes, ["C", "Eb", "Gb", "Bb", "Db"]);
+
+        let c = get("m7b5b9").unwrap();
+        assert_eq!(c.tonic, "");
+        assert_eq!(c.symbol, "m7b5b9");
+        assert_eq!(c.intervals, ["1P", "3m", "5d", "7m", "9m"]);
+        assert!(c.notes.is_empty());
+        assert_eq!(get("C7(no3)").unwrap().quality, ChordQuality::Unknown);
+        assert_eq!(get("C7b9#9#11b13").unwrap().quality, ChordQuality::Major);
+    }
+
+    #[test]
+    fn test_composed_listed_type_keeps_the_symbol_as_written() {
+        let c = get("Cm(maj7)").unwrap();
+        assert_eq!(c.symbol, "Cm(maj7)");
+        assert_eq!(c.kind, "minor/major seventh");
+        assert_eq!(c.aliases, get("CmMaj7").unwrap().aliases);
+        assert_eq!(c.intervals, ["1P", "3m", "5P", "7M"]);
+        let c = get("C7(9,13)").unwrap();
+        assert_eq!(c.symbol, "C7(9,13)");
+        assert_eq!(c.kind, "dominant thirteenth");
+        assert_eq!(get("C7(b9,#9)").unwrap().symbol, "C7(b9,#9)");
+    }
+
+    #[test]
+    fn test_composed_chords_with_bass() {
+        let c = get("C7(b9,#9)/E").unwrap();
+        assert_eq!(c.symbol, "C7(b9,#9)/E");
+        assert_eq!(c.bass, "E");
+        assert_eq!(c.root, "E");
+        assert_eq!(c.root_degree, Some(2));
+        assert_eq!(c.notes, ["E", "G", "Bb", "Db", "D#", "C"]);
+        let c = get("Cm7b5b9/D").unwrap();
+        assert_eq!(c.symbol, "Cm7b5b9/D");
+        assert_eq!(c.bass, "D");
+        assert_eq!(c.root, "");
+        assert_eq!(c.notes, ["D", "C", "Eb", "Gb", "Bb", "Db"]);
+    }
+
+    #[test]
+    fn test_composed_chords_work_with_the_rest_of_the_module() {
+        assert_eq!(transpose("C7(b9,#9)", "P5"), "G7(b9,#9)");
+        assert_eq!(notes("m7b5b9", Some("D4")), w("D4 F4 Ab4 C5 Eb5"));
+        assert_eq!(
+            get_chord("m7b5b9", Some("D"), None).unwrap().notes,
+            w("D F Ab C Eb")
+        );
+        assert_eq!(get(("D", "7(no3)")).unwrap().notes, w("D A C"));
+        assert_eq!(degrees("7(no3)", Some("C4"))(3), "Bb4");
+        assert!(chord_scales("Cm7b5b9").contains(&"locrian".to_string()));
+    }
+
+    #[test]
+    fn test_symbols_that_arent_a_base_plus_tokens() {
+        assert_none(&[
+            "C7(b9",
+            "C7b9)",
+            "C7()",
+            "C7(foo)",
+            "C79",
+            "C7 9",
+            "C7(b11)",
+            "C7(#13)",
+            "C7(b2)",
+            "Cadd#5",
+            "C7addmaj7",
+            "C7(no4)",
+            "C7(alt)",
+            "Cmaj7alt",
+            "C(5)",
+            "Cnonsense",
+            "C(b9,)x",
+            "#11",
+        ]);
+    }
+
+    #[test]
+    fn test_no_chord() {
+        for symbol in ["N.C.", "NC", "n.c."] {
+            let c = get(symbol).unwrap();
+            assert_eq!(c.name, "no chord");
+            assert_eq!(c.symbol, "N.C.");
+            assert_eq!(c.kind, "no chord");
+            assert_eq!(c.tonic, "");
+            assert_eq!(c.root, "");
+            assert_eq!(c.bass, "");
+            assert_eq!(c.root_degree, None);
+            assert_eq!(c.chroma, "");
+            assert_eq!(c.normalized, "");
+            assert_eq!(c.quality, ChordQuality::Unknown);
+            assert_eq!(c.family(), None);
+            assert_eq!(c.complexity(), 0);
+            assert_eq!(c.aliases, ["N.C.", "NC"]);
+            assert!(c.intervals.is_empty());
+            assert!(c.notes.is_empty());
+        }
+        assert_eq!(get(("", "N.C.")), get("N.C."));
+        assert_eq!(get_chord("NC", None, None), get("N.C."));
+        assert_none(&["CN.C.", "N.C./E"]);
+        assert!(get_chord("NC", Some("C"), None).is_none());
+        assert!(notes("N.C.", None).is_empty());
+        assert_eq!(transpose("N.C.", "P5"), "N.C.");
+        assert!(chord_scales("N.C.").is_empty());
+        assert!(extended("N.C.").is_empty());
+        assert!(reduced("N.C.").is_empty());
+    }
+
+    #[test]
+    fn test_composed_and_compacted_names() {
+        // a type without a long name is named by its symbol
+        assert_eq!(get("C7sus2").unwrap().name, "C7sus2");
+        assert_eq!(get("m7b5b9").unwrap().name, "m7b5b9");
+        assert_eq!(get("Cm7 b9/G").unwrap().name, "Cm7b9 over G");
+        assert_eq!(get("Cmaj add 9").unwrap().symbol, "Cmajadd9");
+        assert_eq!(get("Cmaj add 9").unwrap().name, "Cmajadd9");
+        assert_eq!(get("C7(9,13)").unwrap().name, "C dominant thirteenth");
     }
 }

@@ -4,6 +4,11 @@
 //! accidental and a chord type. Use [`get`] to parse one into a
 //! [`RomanNumeral`], reading its `interval`, `roman` and `chord_type`; a roman
 //! numeral converts to an interval, so it can be transposed against a tonic.
+//!
+//! An applied chord, like `"V7/V"`, is a chord on a degree of another
+//! degree's major scale: its interval is that of the degree it lands on
+//! (`"V7/V"` is `"2M"`), and [`RomanNumeral::of`] is the degree it is applied
+//! to.
 
 use std::{borrow::Cow, str::FromStr};
 
@@ -30,6 +35,7 @@ pub struct RomanNumeral {
     pub(crate) acc: String,
     pub(crate) chord_type: String,
     pub(crate) major: bool,
+    pub(crate) of: String,
 }
 
 /// A borrowing, fully public view of a [`RomanNumeral`]'s fields, returned by
@@ -74,6 +80,22 @@ impl RomanNumeral {
             major: self.major,
         }
     }
+
+    /// The degree an applied chord is built on, like `"V"` in `"V7/V"`, or
+    /// `""` if the chord isn't applied. Nested applied chords keep the rest:
+    /// the `of` of `"V/V/ii"` is `"V/ii"`.
+    ///
+    /// ```rust
+    /// use tonal_rs::roman_numeral;
+    /// let applied = roman_numeral::get("V7/V").unwrap();
+    /// assert_eq!(applied.of(), "V");
+    /// assert_eq!(applied.parts().chord_type, "7");
+    /// assert_eq!(applied.parts().interval, "2M");
+    /// assert_eq!(roman_numeral::get("V7").unwrap().of(), "");
+    /// ```
+    pub fn of(&self) -> &str {
+        &self.of
+    }
 }
 
 impl Named for RomanNumeral {
@@ -104,6 +126,10 @@ pub fn names(major: bool) -> &'static [&'static str] {
 
 /// Split a roman numeral string into `(name, accidental, roman, chord_type)`.
 ///
+/// The chord type doesn't include the degree of an applied chord (the `/V`
+/// of `"V7/V"`): use [`tokenize_applied`] to read it. Every part is empty if
+/// the string isn't a roman numeral.
+///
 /// ```rust
 /// use tonal_rs::roman_numeral;
 /// let (_name, acc, roman, chord_type) = roman_numeral::tokenize("#VIIb5");
@@ -112,17 +138,51 @@ pub fn names(major: bool) -> &'static [&'static str] {
 /// assert_eq!(chord_type, "b5");
 /// ```
 pub fn tokenize(s: &str) -> (String, String, String, String) {
-    let [a, b, c, d] = regexes::ROMAN_NUMERAL
+    let (name, acc, roman, chord_type, _) = tokenize_applied(s);
+    (name, acc, roman, chord_type)
+}
+
+/// Split a roman numeral string into `(name, accidental, roman, chord_type,
+/// of)`, where `of` is the degree an applied chord is built on (`"V"` in
+/// `"V7/V"`, `"bVI/ii"` in `"viio7/bVI/ii"`), or `""`.
+///
+/// A slash that isn't followed by a degree stays in the chord type (the bass
+/// in `"I/E"`). Every part is empty if the string isn't a roman numeral.
+///
+/// ```rust
+/// use tonal_rs::roman_numeral;
+/// let (name, acc, roman, chord_type, of) = roman_numeral::tokenize_applied("V7/V");
+/// assert_eq!((name.as_str(), acc.as_str(), roman.as_str()), ("V7/V", "", "V"));
+/// assert_eq!((chord_type.as_str(), of.as_str()), ("7", "V"));
+/// let (_, _, roman, chord_type, of) = roman_numeral::tokenize_applied("viidim7");
+/// assert_eq!((roman.as_str(), chord_type.as_str(), of.as_str()), ("vii", "dim7", ""));
+/// ```
+pub fn tokenize_applied(s: &str) -> (String, String, String, String, String) {
+    let [a, b, c, d, e] = regexes::ROMAN_NUMERAL
         .captures(s)
-        .map_or(["", "", "", ""], |c| {
-            [0, 1, 2, 3].map(|i| c.get(i).map_or("", |m| m.as_str()))
+        .map_or(["", "", "", "", ""], |c| {
+            [0, 1, 2, 3, 4].map(|i| c.get(i).map_or("", |m| m.as_str()))
         });
-    (a.into(), b.into(), c.into(), d.into())
+    let of = e.strip_prefix('/').unwrap_or(e);
+    (a.into(), b.into(), c.into(), d.into(), of.into())
+}
+
+// semitones of each degree of the major scale
+const SIZES: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+
+// The degree of the tonic's major scale that is `degree` of the major scale
+// built on `target`: V of V is II, and IV of IV is bVII.
+fn applied(degree: (usize, i32), target: (usize, i32)) -> (usize, i32) {
+    let step = (degree.0 + target.0) % 7;
+    let semitones = SIZES[degree.0] + degree.1 + SIZES[target.0] + target.1;
+    let alt = (((semitones - SIZES[step]) % 12) + 18) % 12 - 6;
+    (step, alt)
 }
 
 fn parse(src: &str) -> Option<RomanNumeral> {
-    let (name, acc, roman, chord_type) = tokenize(src);
-    if roman.is_empty() {
+    let (name, acc, roman, chord_type, of) = tokenize_applied(src);
+    // a bass note makes no sense in an applied chord ("I/E/V")
+    if roman.is_empty() || (!of.is_empty() && chord_type.contains('/')) {
         return None;
     }
 
@@ -130,6 +190,12 @@ fn parse(src: &str) -> Option<RomanNumeral> {
     let major = upper_roman == roman;
     let step = NAMES.iter().position(|&n| n == upper_roman)?;
     let alt = acc_to_alt(&acc);
+    let (step, alt) = if of.is_empty() {
+        (step, alt)
+    } else {
+        let target = parse(&of)?;
+        applied((step, alt), (target.step, target.alt))
+    };
 
     let p = Pitch {
         step,
@@ -151,6 +217,7 @@ fn parse(src: &str) -> Option<RomanNumeral> {
         interval: interval.name,
         acc,
         chord_type,
+        of,
     })
 }
 
@@ -238,7 +305,7 @@ pub fn get<T: IntoRomanNumeral>(src: T) -> Option<RomanNumeral> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pitch_interval::interval;
+    use crate::pitch_interval::{IntoInterval, interval};
 
     fn split(s: &str) -> Vec<&str> {
         s.split(' ').collect()
@@ -322,5 +389,93 @@ mod tests {
     fn test_create_from_degrees() {
         let got: Vec<String> = (0usize..7).map(|i| get(i).unwrap().name).collect();
         assert_eq!(got, names(true).to_vec());
+    }
+
+    fn tok(s: &str) -> [String; 5] {
+        let (a, b, c, d, e) = tokenize_applied(s);
+        [a, b, c, d, e]
+    }
+
+    #[test]
+    fn test_applied_chords() {
+        let r = get("V7/V").unwrap();
+        assert_eq!(r.name, "V7/V");
+        assert_eq!(r.roman, "V");
+        assert_eq!(r.interval, "2M");
+        assert_eq!(r.acc, "");
+        assert_eq!(r.chord_type, "7");
+        assert_eq!(r.of(), "V");
+        assert!(r.major);
+        assert_eq!(r.step, 1);
+        assert_eq!(r.alt, 0);
+        assert_eq!(r.oct, 0);
+        assert_eq!(r.dir, Direction::Up);
+        assert_eq!(get("#VIIb5").unwrap().of(), "");
+
+        let ivls = |names: &str| -> Vec<String> {
+            names.split(' ').map(|x| get(x).unwrap().interval).collect()
+        };
+        assert_eq!(
+            ivls("V/I V/ii V/iii V/IV V/V V/vi"),
+            split("5P 6M 7M 1P 2M 3M")
+        );
+        assert_eq!(
+            ivls("IV/IV viio7/V V/bVI V/#IV bII/V"),
+            split("7m 4A 3m 1A 6m")
+        );
+        // nested: V of (V of V)
+        assert_eq!(get("V/V/V").unwrap().interval, "6M");
+        assert_eq!(get("V/V/V").unwrap().of(), "V/V");
+        assert!(!get("viio7/V").unwrap().major);
+    }
+
+    #[test]
+    fn test_applied_chords_are_pitches() {
+        let applied = get("V7/V").unwrap();
+        let ivl = (&applied).into_interval().unwrap();
+        assert_eq!(ivl.name, "2M");
+        assert_eq!(get(&ivl).unwrap().name, "II");
+    }
+
+    #[test]
+    fn test_invalid_applied_chords() {
+        for name in ["V/VIII", "V7/ii7", "V//V", "I/E/V", "V/V7"] {
+            assert!(get(name).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn test_tokenize() {
+        assert_eq!(tok("bVIIMaj7"), ["bVIIMaj7", "b", "VII", "Maj7", ""]);
+        assert_eq!(tok("V7/V"), ["V7/V", "", "V", "7", "V"]);
+        assert_eq!(
+            tok("viio7/bVI/ii"),
+            ["viio7/bVI/ii", "", "vii", "o7", "bVI/ii"]
+        );
+        // a slash not followed by a degree stays in the chord type
+        assert_eq!(tok("I/E"), ["I/E", "", "I", "/E", ""]);
+        assert_eq!(tok("C"), ["", "", "", "", ""]);
+        let four = |s: &str| {
+            let (a, b, c, d) = tokenize(s);
+            [a, b, c, d]
+        };
+        assert_eq!(four("V7/V"), ["V7/V", "", "V", "7"]);
+        assert_eq!(four("#VIIb5"), ["#VIIb5", "#", "VII", "b5"]);
+    }
+
+    #[test]
+    fn test_tokenize_chord_types_with_i_or_v() {
+        assert_eq!(tok("viidim7"), ["viidim7", "", "vii", "dim7", ""]);
+        assert_eq!(tok("iimin7"), ["iimin7", "", "ii", "min7", ""]);
+        assert_eq!(tok("IVdim"), ["IVdim", "", "IV", "dim", ""]);
+        assert_eq!(tok("#ivmi7"), ["#ivmi7", "#", "iv", "mi7", ""]);
+        assert_eq!(tok("viidim7/V"), ["viidim7/V", "", "vii", "dim7", "V"]);
+        assert_eq!(tok("Idim/E"), ["Idim/E", "", "I", "dim/E", ""]);
+        let r = get("VIIdim7").unwrap();
+        assert_eq!((r.step, r.alt, r.chord_type.as_str()), (6, 0, "dim7"));
+        // the roman numeral still takes as many letters as it can
+        assert_eq!(tok("VII"), ["VII", "", "VII", "", ""]);
+        assert_eq!(tok("viii"), ["", "", "", "", ""]);
+        assert_eq!(tok("V/v/E"), ["", "", "", "", ""]);
     }
 }
