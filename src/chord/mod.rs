@@ -234,20 +234,22 @@ fn up_octave(interval: &str) -> String {
     }
 }
 
-// The chord name. With `by_symbol`, a type without a long name is named by
-// that symbol ("Cm7b5b9"); without it, by the tonic and a space.
+// The chord name: the tonic and the type's long name, or, for a type without
+// a long name, the tonic followed by the type as written in the symbol
 fn chord_name(
     chord_type: &ChordType,
-    by_symbol: Option<&str>,
+    symbol_type: &str,
     root: Option<&Note>,
     bass_pc: &str,
     tonic_pc: &str,
 ) -> String {
     let has_bass = !bass_pc.is_empty() && bass_pc != tonic_pc;
-    let label = match by_symbol {
-        Some(symbol) if chord_type.name.is_empty() => format!("{tonic_pc}{symbol}"),
-        _ if tonic_pc.is_empty() => chord_type.name.clone(),
-        _ => format!("{tonic_pc} {}", chord_type.name),
+    let label = if chord_type.name.is_empty() {
+        format!("{tonic_pc}{symbol_type}")
+    } else if tonic_pc.is_empty() {
+        chord_type.name.clone()
+    } else {
+        format!("{tonic_pc} {}", chord_type.name)
     };
 
     let over = root.filter(|r| r.pc != tonic_pc).map(|r| r.pc.as_str());
@@ -351,9 +353,6 @@ pub fn get_chord(
     }
 
     let (chord_type, found_name, composed) = resolve_type(type_name)?;
-    // A listed type found as written is named by the tonic and the type's long
-    // name; a composed or compacted one without a long name, by its symbol
-    let as_written = !composed && found_name == type_name;
 
     let tonic = optional_tonic.and_then(|s| s.into_note());
     let bass = optional_bass.and_then(|s| s.into_note());
@@ -395,10 +394,9 @@ pub fn get_chord(
 
     let type_ivls: Vec<&str> = chord_type.intervals.iter().map(String::as_str).collect();
     let symbol_type = symbol_type_name(&chord_type, &found_name, composed);
-    let by_symbol = if as_written { None } else { Some(symbol_type) };
 
     Some(Chord {
-        name: chord_name(&chord_type, by_symbol, root, bass_pc, tonic_pc),
+        name: chord_name(&chord_type, symbol_type, root, bass_pc, tonic_pc),
         symbol: chord_symbol(symbol_type, root, bass_pc, tonic_pc),
         quality: chord_type.quality,
         set_num: chord_type.set_num,
@@ -426,6 +424,19 @@ pub fn get_chord(
 pub trait IntoChord {
     /// Parse or build a [`Chord`], returning `None` if it is not valid.
     fn into_chord(self) -> Option<Chord>;
+
+    /// The tonic as written, with its octave, when the chord is given as
+    /// `(tonic, type)` or `(tonic, type, bass)`: [`steps`] and [`degrees`]
+    /// start from it. `None` by default, and for a symbol.
+    ///
+    /// ```rust
+    /// use tonal_rs::chord::IntoChord;
+    /// assert_eq!(("C4", "aug").written_tonic(), Some("C4".to_string()));
+    /// assert_eq!("C4aug".written_tonic(), None);
+    /// ```
+    fn written_tonic(&self) -> Option<String> {
+        None
+    }
 }
 
 impl IntoChord for &str {
@@ -453,11 +464,19 @@ impl IntoChord for (&str, &str) {
     fn into_chord(self) -> Option<Chord> {
         get_chord(self.1, Some(self.0), None)
     }
+
+    fn written_tonic(&self) -> Option<String> {
+        Some(self.0.to_string())
+    }
 }
 
 impl IntoChord for (&str, &str, &str) {
     fn into_chord(self) -> Option<Chord> {
         get_chord(self.1, Some(self.0), Some(self.2))
+    }
+
+    fn written_tonic(&self) -> Option<String> {
+        Some(self.0.to_string())
     }
 }
 
@@ -477,6 +496,8 @@ impl IntoChord for (&str, &str, &str) {
 /// assert_eq!(chord::get("Cm7 b9").unwrap().parts().symbol, "Cm7b9");
 /// assert_eq!(chord::get("Co9").unwrap().parts().notes.to_vec(), ["C", "Eb", "Gb", "Bbb", "D"]);
 /// assert!(chord::get("N.C.").unwrap().parts().notes.is_empty());
+/// // a type without a long name is named by its symbol
+/// assert_eq!(chord::get("Cadd9").unwrap().parts().name, "Cadd9");
 /// ```
 pub fn get<C: IntoChord>(src: C) -> Option<Chord> {
     src.into_chord()
@@ -619,7 +640,9 @@ pub fn notes<C: IntoChord>(chord_name: C, tonic: Option<&str>) -> Vec<String> {
 
 /// Build a function mapping a 1-based chord degree to a note.
 ///
-/// Degree `0` returns an empty string; negative degrees descend.
+/// Degree `0` returns an empty string; negative degrees descend. The notes
+/// start from `tonic` when given, else from the tonic as written in chord
+/// tokens (with its octave, as in `("C4", "M")`), else from the chord's tonic.
 ///
 /// ```rust
 /// use tonal_rs::chord;
@@ -627,18 +650,11 @@ pub fn notes<C: IntoChord>(chord_name: C, tonic: Option<&str>) -> Vec<String> {
 /// assert_eq!(d(1), "C");
 /// assert_eq!(d(2), "Eb");
 /// assert_eq!(d(0), "");
+/// assert_eq!(chord::degrees(("C4", "M"), None)(4), "C5");
 /// ```
 pub fn degrees<C: IntoChord>(chord_name: C, tonic: Option<&str>) -> impl Fn(i32) -> String {
-    let (chord_tonic, intervals) = match chord_name.into_chord() {
-        Some(c) => (c.tonic, c.intervals),
-        _ => (String::new(), vec![]),
-    };
-
-    let note = tonic
-        .filter(|s| !s.is_empty())
-        .unwrap_or(chord_tonic.as_str());
-
-    let transpose = tonic_intervals_transposer(intervals, Some(note.to_string()));
+    let (note, intervals) = start_and_intervals(chord_name, tonic);
+    let transpose = tonic_intervals_transposer(intervals, Some(note));
 
     move |degree| {
         if degree == 0 {
@@ -658,18 +674,26 @@ pub fn degrees<C: IntoChord>(chord_name: C, tonic: Option<&str>) -> impl Fn(i32)
 /// let s = chord::steps("Cm", None);
 /// assert_eq!(s(0), "C");
 /// assert_eq!(s(1), "Eb");
+/// assert_eq!(chord::steps(("C4", "aug"), None)(-1), "G#3");
 /// ```
 pub fn steps<C: IntoChord>(chord_name: C, tonic: Option<&str>) -> impl Fn(i32) -> String {
+    let (note, intervals) = start_and_intervals(chord_name, tonic);
+    tonic_intervals_transposer(intervals, Some(note))
+}
+
+// The note `steps` and `degrees` start from (the given tonic, the tonic as
+// written in chord tokens, or the chord's tonic) and the chord's intervals
+fn start_and_intervals<C: IntoChord>(chord_name: C, tonic: Option<&str>) -> (String, Vec<String>) {
+    let written = chord_name.written_tonic().filter(|s| !s.is_empty());
     let (chord_tonic, intervals) = match chord_name.into_chord() {
         Some(c) => (c.tonic, c.intervals),
         _ => (String::new(), vec![]),
     };
-
-    let note = tonic
-        .filter(|s| !s.is_empty())
-        .unwrap_or(chord_tonic.as_str());
-
-    tonic_intervals_transposer(intervals, Some(note.to_string()))
+    let note = match tonic.filter(|s| !s.is_empty()) {
+        Some(t) => t.to_string(),
+        None => written.unwrap_or(chord_tonic),
+    };
+    (note, intervals)
 }
 
 #[cfg(test)]
@@ -957,6 +981,24 @@ mod tests {
         let f = steps("aug", Some("C4"));
         let got: Vec<String> = [-3, -2, -1, 0, 1, 2, 3].map(&f).to_vec();
         assert_eq!(got, w("C3 E3 G#3 C4 E4 G#4 C5"));
+        // tonic with octave in chord tokens
+        let f = steps(("C4", "aug"), None);
+        let got: Vec<String> = [-3, -2, -1, 0, 1, 2, 3].map(&f).to_vec();
+        assert_eq!(got, w("C3 E3 G#3 C4 E4 G#4 C5"));
+        let f = degrees(("C4", "M"), None);
+        assert_eq!([1, 2, 3, 4].map(&f), ["C4", "E4", "G4", "C5"]);
+        let f = degrees(("C4", "M", "E"), None);
+        assert_eq!([1, 2, 3, 4].map(&f), ["E4", "G4", "C5", "E5"]);
+        // a given tonic still wins, and a symbol has no octave
+        assert_eq!(steps(("C4", "M"), Some("D2"))(0), "D2");
+        assert_eq!(steps("C4", None)(0), "C");
+    }
+
+    #[test]
+    fn test_seventh_augmented_fifth_and_major_eleventh() {
+        assert_eq!(get("Caug7").unwrap().kind, "seventh augmented fifth");
+        assert_eq!(n("Cmaj11"), "C E G B D F");
+        assert_eq!(get("CM11").unwrap().kind, "major eleventh");
     }
 
     fn n(symbol: &str) -> String {
@@ -1010,6 +1052,69 @@ mod tests {
         assert_eq!(n("C7b9#11"), "C E G Bb Db F#");
         assert_eq!(n("C7#9#11"), "C E G Bb D# F#");
         assert_eq!(n("C6#11"), "C E G A F#");
+    }
+
+    #[test]
+    fn test_chart_qualities_are_chords() {
+        let qualities = "+ - -11 -13 -6 -69 -7 -7b6 -9b6 -9 -add2 -add4 -^11 -^13 -^7 -^9 -b6 -#5 13 13#11 13#9 13b9 13sus sus2 5 6 69 7 7#11 7#5 7#9 7#9#11 7#9#5 7add13 7alt 7susb9b13 7b9 7b9#11 7b9#9 7b9b13 7susb9 7sus 7susadd3 9 9#11 9#5 9sus ^13 ^13#11 ^7 ^7#11 ^7#9 ^7b5 ^7#5 ^9 ^9#11 add2 add4 h7 h9 maj o o7 o^7 sus4";
+        let unknown: Vec<&str> = qualities
+            .split(' ')
+            .filter(|q| get(format!("C{q}").as_str()).is_none())
+            .collect();
+        assert!(unknown.is_empty(), "{unknown:?}");
+    }
+
+    #[test]
+    fn test_minor_major_seventh_and_half_diminished_qualities() {
+        assert_eq!(n("C-^11"), "C Eb G B D F");
+        assert_eq!(n("C-^13"), "C Eb G B D A");
+        assert_eq!(n("C7susadd3"), "C E F G Bb");
+        assert_eq!(n("Ch9"), "C Eb Gb Bb D");
+    }
+
+    #[test]
+    fn test_b5_lowers_the_fifth() {
+        assert_eq!(n("C7b5b9"), "C E Gb Bb Db");
+        assert_eq!(n("C7b9b5"), "C E Gb Bb Db");
+        assert_eq!(n("C7b5#9"), "C E Gb Bb D#");
+        assert_eq!(n("C7#9b5"), "C E Gb Bb D#");
+        assert_eq!(n("C7b5b13"), "C E Gb Bb Ab");
+        assert_eq!(n("C9b5b13"), "C E Gb Bb D Ab");
+        assert_eq!(n("C7b5b9b13"), "C E Gb Bb Db Ab");
+        assert_eq!(n("C6b5"), "C E Gb A");
+        assert_eq!(n("CM6b5"), "C E Gb A");
+    }
+
+    #[test]
+    fn test_types_without_a_long_name_are_named_by_their_symbol() {
+        assert_eq!(get("Cadd9").unwrap().name, "Cadd9");
+        assert_eq!(get("C2").unwrap().name, "C2");
+        assert_eq!(get("C4").unwrap().name, "C4");
+        assert_eq!(get("Cadd9/E").unwrap().name, "Cadd9 over E");
+        assert_eq!(get("C7b9#9").unwrap().name, "C7b9#9");
+        assert_eq!(get("add9").unwrap().name, "add9");
+        assert_eq!(get("Cmaj7").unwrap().name, "C major seventh");
+        assert_eq!(get("C/E").unwrap().name, "C major over E");
+        assert_eq!(get("maj7").unwrap().name, "major seventh");
+    }
+
+    #[test]
+    fn test_no_name_has_a_leading_or_trailing_space() {
+        let mut tonics = vec![String::new()];
+        for l in "CDEFGAB".chars() {
+            tonics.extend([format!("{l}b"), l.to_string(), format!("{l}#")]);
+        }
+        for t in chord_types() {
+            for tonic in &tonics {
+                for alias in &t.aliases {
+                    let c = get((tonic.as_str(), alias.as_str())).unwrap();
+                    assert_eq!(c.name, c.name.trim(), "{tonic} {alias}");
+                    if t.name.is_empty() {
+                        assert_eq!(c.name, format!("{tonic}{alias}"));
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1101,6 +1206,7 @@ mod tests {
         let c = get("Cmaj7sus4").unwrap();
         assert_eq!(c.aliases, get_chord_type("M7sus4").unwrap().aliases);
         assert_eq!(c.symbol, "Cmaj7sus4");
+        assert_eq!(c.name, "Cmaj7sus4");
         let c = get("C7sus2").unwrap();
         assert_eq!(c.kind, "");
         assert_eq!(c.quality, ChordQuality::Unknown);

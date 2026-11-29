@@ -62,6 +62,9 @@ pub struct RomanNumeralParts<'a> {
     pub chord_type: &'a str,
     /// Whether the numeral is uppercase (major).
     pub major: bool,
+    /// The degree an applied chord is built on, like `"V"` in `"V7/V"`, or
+    /// `""` (see [`RomanNumeral::of`]).
+    pub of: &'a str,
 }
 
 impl RomanNumeral {
@@ -78,6 +81,7 @@ impl RomanNumeral {
             acc: &self.acc,
             chord_type: &self.chord_type,
             major: self.major,
+            of: &self.of,
         }
     }
 
@@ -91,6 +95,7 @@ impl RomanNumeral {
     /// assert_eq!(applied.of(), "V");
     /// assert_eq!(applied.parts().chord_type, "7");
     /// assert_eq!(applied.parts().interval, "2M");
+    /// assert_eq!(applied.parts().of, "V");
     /// assert_eq!(roman_numeral::get("V7").unwrap().of(), "");
     /// ```
     pub fn of(&self) -> &str {
@@ -124,24 +129,6 @@ pub fn names(major: bool) -> &'static [&'static str] {
     if major { NAMES } else { NAMES_MINOR }
 }
 
-/// Split a roman numeral string into `(name, accidental, roman, chord_type)`.
-///
-/// The chord type doesn't include the degree of an applied chord (the `/V`
-/// of `"V7/V"`): use [`tokenize_applied`] to read it. Every part is empty if
-/// the string isn't a roman numeral.
-///
-/// ```rust
-/// use tonal_rs::roman_numeral;
-/// let (_name, acc, roman, chord_type) = roman_numeral::tokenize("#VIIb5");
-/// assert_eq!(acc, "#");
-/// assert_eq!(roman, "VII");
-/// assert_eq!(chord_type, "b5");
-/// ```
-pub fn tokenize(s: &str) -> (String, String, String, String) {
-    let (name, acc, roman, chord_type, _) = tokenize_applied(s);
-    (name, acc, roman, chord_type)
-}
-
 /// Split a roman numeral string into `(name, accidental, roman, chord_type,
 /// of)`, where `of` is the degree an applied chord is built on (`"V"` in
 /// `"V7/V"`, `"bVI/ii"` in `"viio7/bVI/ii"`), or `""`.
@@ -151,13 +138,15 @@ pub fn tokenize(s: &str) -> (String, String, String, String) {
 ///
 /// ```rust
 /// use tonal_rs::roman_numeral;
-/// let (name, acc, roman, chord_type, of) = roman_numeral::tokenize_applied("V7/V");
+/// let (_name, acc, roman, chord_type, of) = roman_numeral::tokenize("#VIIb5");
+/// assert_eq!((acc.as_str(), roman.as_str(), chord_type.as_str(), of.as_str()), ("#", "VII", "b5", ""));
+/// let (name, acc, roman, chord_type, of) = roman_numeral::tokenize("V7/V");
 /// assert_eq!((name.as_str(), acc.as_str(), roman.as_str()), ("V7/V", "", "V"));
 /// assert_eq!((chord_type.as_str(), of.as_str()), ("7", "V"));
-/// let (_, _, roman, chord_type, of) = roman_numeral::tokenize_applied("viidim7");
+/// let (_, _, roman, chord_type, of) = roman_numeral::tokenize("viidim7");
 /// assert_eq!((roman.as_str(), chord_type.as_str(), of.as_str()), ("vii", "dim7", ""));
 /// ```
-pub fn tokenize_applied(s: &str) -> (String, String, String, String, String) {
+pub fn tokenize(s: &str) -> (String, String, String, String, String) {
     let [a, b, c, d, e] = regexes::ROMAN_NUMERAL
         .captures(s)
         .map_or(["", "", "", "", ""], |c| {
@@ -165,6 +154,19 @@ pub fn tokenize_applied(s: &str) -> (String, String, String, String, String) {
         });
     let of = e.strip_prefix('/').unwrap_or(e);
     (a.into(), b.into(), c.into(), d.into(), of.into())
+}
+
+/// Split a roman numeral string into `(name, accidental, roman, chord_type,
+/// of)`. The same as [`tokenize`].
+///
+/// ```rust
+/// # #![allow(deprecated)]
+/// use tonal_rs::roman_numeral;
+/// assert_eq!(roman_numeral::tokenize_applied("V7/V"), roman_numeral::tokenize("V7/V"));
+/// ```
+#[deprecated(note = "use `roman_numeral::tokenize`, which returns the same 5-tuple")]
+pub fn tokenize_applied(s: &str) -> (String, String, String, String, String) {
+    tokenize(s)
 }
 
 // semitones of each degree of the major scale
@@ -180,7 +182,7 @@ fn applied(degree: (usize, i32), target: (usize, i32)) -> (usize, i32) {
 }
 
 fn parse(src: &str) -> Option<RomanNumeral> {
-    let (name, acc, roman, chord_type, of) = tokenize_applied(src);
+    let (name, acc, roman, chord_type, of) = tokenize(src);
     // a bass note makes no sense in an applied chord ("I/E/V")
     if roman.is_empty() || (!of.is_empty() && chord_type.contains('/')) {
         return None;
@@ -331,6 +333,7 @@ mod tests {
         assert_eq!(r.interval, "7A");
         assert_eq!(r.acc, "#");
         assert_eq!(r.chord_type, "b5");
+        assert_eq!(r.of, "");
         assert!(r.major);
         assert_eq!(r.step, 6);
         assert_eq!(r.alt, 1);
@@ -376,6 +379,9 @@ mod tests {
     fn test_invalid() {
         assert!(get("nothing").is_none());
         assert!(get("iI").is_none());
+        for key in ["constructor", "toString", "__proto__", "hasOwnProperty"] {
+            assert!(get(key).is_none(), "{key}");
+        }
     }
 
     #[test]
@@ -392,7 +398,7 @@ mod tests {
     }
 
     fn tok(s: &str) -> [String; 5] {
-        let (a, b, c, d, e) = tokenize_applied(s);
+        let (a, b, c, d, e) = tokenize(s);
         [a, b, c, d, e]
     }
 
@@ -455,12 +461,9 @@ mod tests {
         // a slash not followed by a degree stays in the chord type
         assert_eq!(tok("I/E"), ["I/E", "", "I", "/E", ""]);
         assert_eq!(tok("C"), ["", "", "", "", ""]);
-        let four = |s: &str| {
-            let (a, b, c, d) = tokenize(s);
-            [a, b, c, d]
-        };
-        assert_eq!(four("V7/V"), ["V7/V", "", "V", "7"]);
-        assert_eq!(four("#VIIb5"), ["#VIIb5", "#", "VII", "b5"]);
+        #[allow(deprecated)]
+        let applied = tokenize_applied("viio7/bVI/ii");
+        assert_eq!(applied, tokenize("viio7/bVI/ii"));
     }
 
     #[test]

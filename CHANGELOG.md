@@ -15,6 +15,12 @@ the next major version.
 
 - `interval::pitch_class` (`-3M` → `6m`), `interval::negate` (`3M` → `-3M`), `interval::abs`
   (`-3M` → `3M`) and `interval::multiply` (`multiply("2M", 3)` → `4A`).
+- `chord_detect::DetectOptions::missing_fifth` (`None` means `true`) and
+  `chord_detect::DetectOptions::exclude`, a list of chord type names or aliases to leave out:
+  `detect(["E", "G", "C"], DetectOptions { exclude: vec!["minor augmented".into()], .. })` is
+  `["CM/E"]`.
+- `chord::IntoChord::written_tonic`, a provided method: the tonic as written in
+  `(tonic, type[, bass])` tokens, which `chord::steps` and `chord::degrees` start from.
 
 ### Changed
 
@@ -83,6 +89,52 @@ the next major version.
   and now has `A`), `o7` is `1P 3m 5d 7d` and `5d 7d 8P 10m` (was `... 6M ...`, so `Co7` has
   `Bbb`, not `A`), and `7#11` is `7m 9M 11A 13M` (was `... 13A`). `voicing::search`,
   `voicing::get` and `voicing::sequence` return the fixed notes.
+- **Breaking** `chord::get` and `chord::get_chord` name a chord type without a long name by its
+  symbol: `Cadd9` is named `Cadd9` (was `C `), as are `C2`, `C4` and `C7b9#9`, `Cadd9/E` is
+  `Cadd9 over E` (was `C  over E`), and `add9` without tonic is `add9` (was `""`). No name has
+  a leading or trailing space.
+- **Breaking** With the `b5` aliases gone from the `#11` chord types, `chord::get("C7b5b9")` is a
+  composed chord with a lowered fifth: `C E Gb Bb Db` (was `C E G Bb Db F#`), named `C7b5b9`
+  (was `C `). The same goes for `C7b9b5`, `C7b5#9`, `C7#9b5`, `C7b5b13`, `C9b5b13`,
+  `C7b5b9b13`, `C6b5` and `CM6b5`.
+- **Breaking** `chord::steps` and `chord::degrees` keep the octave of a tonic given in tokens:
+  `degrees(("C4", "M"), None)` gives `C4 E4 G4 C5` (was `C E G C`), and
+  `steps(("C4", "aug"), None)(-1)` is `G#3` (was `G#`). A symbol (`"C4aug"`) has no octave.
+- **Breaking** `chord_detect::detect` ranks and names chords as tonal does:
+  - When every note has an octave, the lowest note is the bass, whatever the order:
+    `detect(["A3", "C4", "F3"])` is `["FM", "Am#5/F"]` (was `["Am#5", "FM/A"]`). Without
+    octaves the first note still is.
+  - Unusual readings go after the inversions: `detect(["E", "G", "C"])` is `["CM/E", "Em#5"]`
+    (was `["Em#5", "CM/E"]`), and `detect(["C", "F", "Bb", "Eb"])` is `["F7sus4/C",
+    "Bbsus24/C", "Cquartal"]` (was `["C4", "F7sus4/C", "Bbsus24/C"]`).
+  - Among names with the same notes and root, the one that spells the given notes goes first:
+    `detect(["Eb", "G", "B", "D"])` starts with `Ebmaj7#5` (was `EbM7b6`).
+  - A chord with a third and a seventh but no perfect fifth, with no name of its own, is named
+    after the chord with the fifth, with `no5`: `detect(["C", "E", "B"])` is `["Cmaj7no5"]` and
+    `detect(["D", "F", "C"])` is `["Dm7no5"]` (both were `[]`). Use `missing_fifth: Some(false)`
+    to leave them out.
+  - Every name parses back with `chord::get` to the same notes and bass.
+- **Breaking** `chord_detect::DetectOptions` gains the fields `missing_fifth` and `exclude` and
+  is no longer `Copy`: build it with `DetectOptions { assume_perfect_fifth: true,
+  ..Default::default() }`, and clone it to reuse it.
+- **Breaking** `roman_numeral::tokenize` returns the 5-tuple `(name, acc, roman, chord_type, of)`
+  (was a 4-tuple without `of`): take the fifth element too, or ignore it with `_`.
+- **Breaking** `roman_numeral::RomanNumeralParts` gains `pub of: &str`, the degree an applied
+  chord is built on: a struct literal or an exhaustive pattern of it needs the field (or `..`).
+- **Breaking** `progression::from_roman_numerals` makes a lowercase numeral a minor chord:
+  `ii` is `Dm` (was `D`), `ii7` is `Dm7` (was `D7`), `iimaj7` is `DmMaj7` (was `Dmaj7`), `i/Eb`
+  is `Cm/Eb` (was `C/Eb`), and in Eb `I V7/ii ii V7 I` is `Eb C7 Fm Bb7 Eb` (was `... F ...`). A
+  chord type with its own quality is kept (`viio7` is `Bo7`, `ii+` is `D+`), and every spelling
+  of a chord type gives the same chord (`iimaj7`, `iiM7` and `ii^7` are minor-major sevenths).
+- **Breaking** `progression::from_roman_numerals` gives `""` for a numeral whose chord type isn't
+  a chord type, listed or composed: `V65`, `It6`, `VIIb5`, `bIIImaj4`, `I/b3`, `V7/`, `V7/x`
+  (were `G65`, `Ct6`, `Bb5`, `Ebmaj4`, `C/b3`, `G7/`, `G7/x`), and `INC` (was `CNC`). An empty
+  tonic gives `""` too: `from_roman_numerals("", ["V7"])` is `[""]` (was `["7"]`).
+
+### Deprecated
+
+- `roman_numeral::tokenize_applied`: use `roman_numeral::tokenize`, which returns the same
+  5-tuple.
 
 ## [1.3.0] - 2026-11-29
 

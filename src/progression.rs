@@ -17,18 +17,18 @@ use crate::{
 
 /// Turn a progression of roman numerals into chord symbols for a tonic.
 ///
-/// Numerals that don't parse become empty strings in the result. The chord
-/// type of a numeral is appended to the root as written (`"IIm7"` is
-/// `"Dm7"` in C).
+/// Returns one chord symbol per numeral, and `""` for a numeral that isn't
+/// valid or has an unknown chord type (listed, or composed like `"7(b9)"`).
+///
+/// A lowercase roman numeral is a minor chord: `"ii"` is `"Dm"` and `"ii7"`
+/// is `"Dm7"` in C. A chord type that already has its own quality, like
+/// `"viio"`, `"iim7"` or `"ii+"`, is kept as written. With alterations, the
+/// third becomes minor and the rest is kept: `"ii7b9"` is `"Dm7b9"` and
+/// `"ii7b5"` is `"Dm7b5"` (half-diminished).
 ///
 /// An applied chord, like `"V7/V"`, is a chord on a degree of another
-/// degree's major scale: `"V7/V"` is `"D7"` in C, and applied chords can nest
-/// (`"V/V/V"` is `"A"`). An applied chord, and a numeral whose chord type has
-/// an `i` or a `v` (`"viidim7"`, `"iimin7"`), must have a known chord type,
-/// listed or composed (`"V7(b9)/V"`), optionally with a bass (`"Idim/E"`);
-/// otherwise it gives `""`. In those, a lowercase numeral is a minor chord
-/// when the chord type has a minor form (`"ii/V"` is `"Am"`), and a chord
-/// type with its own quality is kept (`"viio7/V"` is `"F#o7"`).
+/// degree's major scale: `"V7/V"` is `"D7"` in C. Applied chords can nest
+/// (`"V/V/V"` is `"A"`). A bass note follows a slash (`"I/E"` is `"C/E"`).
 ///
 /// ```rust
 /// use tonal_rs::progression;
@@ -37,8 +37,16 @@ use crate::{
 ///     ["C", "Dm7", "G7"],
 /// );
 /// assert_eq!(
-///     progression::from_roman_numerals("C", &["V7/V", "ii/V", "viidim7", "Idim/x"]),
-///     ["D7", "Am", "Bdim7", ""],
+///     progression::from_roman_numerals("C", &["I", "vi", "ii7", "V7"]),
+///     ["C", "Am", "Dm7", "G7"],
+/// );
+/// assert_eq!(
+///     progression::from_roman_numerals("C", &["I", "V7/ii", "ii", "V7"]),
+///     ["C", "A7", "Dm", "G7"],
+/// );
+/// assert_eq!(
+///     progression::from_roman_numerals("C", &["I", "V7/V", "x"]),
+///     ["C", "D7", ""],
 /// );
 /// ```
 pub fn from_roman_numerals<N>(tonic: N, chords: &[&str]) -> Vec<String>
@@ -52,21 +60,12 @@ where
                 return String::new();
             };
             let root = transpose(tonic.clone(), &rn);
-            if is_plain(&rn) {
-                return format!("{root}{}", rn.chord_type);
-            }
             match leadsheet_type(&rn) {
                 Some(kind) if !root.is_empty() => format!("{root}{kind}"),
                 _ => String::new(),
             }
         })
         .collect()
-}
-
-// A numeral that isn't applied and whose chord type has no numeral letter:
-// its chord type is appended as written
-fn is_plain(rn: &RomanNumeral) -> bool {
-    rn.of.is_empty() && !rn.chord_type.contains(['I', 'V', 'i', 'v'])
 }
 
 // The chord type of a roman numeral in leadsheet notation, with an optional
@@ -249,6 +248,161 @@ mod tests {
     }
 
     #[test]
+    fn test_lowercase_numerals_are_minor_chords() {
+        assert_eq!(in_c("i ii iii iv v vi vii"), split("Cm Dm Em Fm Gm Am Bm"));
+        assert_eq!(
+            in_c("ii7 iii9 vi6 iiadd9 iMaj7"),
+            split("Dm7 Em9 Am6 Dmadd9 CmMaj7")
+        );
+        assert_eq!(in_c("bvi #iv7"), split("Abm F#m7"));
+        assert_eq!(
+            from_roman_numerals("A", &split("i iv v")),
+            split("Am Dm Em")
+        );
+    }
+
+    #[test]
+    fn test_lowercase_numerals_keep_a_chord_type_with_its_own_quality() {
+        assert_eq!(
+            in_c("iim7 viio viio7 viim7b5 viiø iim"),
+            split("Dm7 Bo Bo7 Bm7b5 Bø Dm")
+        );
+        assert_eq!(in_c("iisus4 ii+"), split("Dsus4 D+"));
+    }
+
+    #[test]
+    fn test_lowercase_numerals_give_the_same_chord_for_every_spelling() {
+        assert_eq!(
+            in_c("iiMaj7 iiM7 iiΔ iimaj7 iima7 ii^7"),
+            split("DmMaj7 DmM7 DmΔ DmMaj7 DmMaj7 DmMaj7")
+        );
+        assert_eq!(
+            in_c("ii69 ii6/9 ii6add9 iiM69"),
+            split("Dm69 Dm69 Dm69 Dm69")
+        );
+        assert_eq!(
+            in_c("iiadd9 iiMadd9 iiadd2 ii2"),
+            split("Dmadd9 Dmadd9 Dmadd2 Dmadd9")
+        );
+        assert_eq!(in_c("iimaj9 iiΔ9 ii^9"), split("DmM9 DmM9 DmM9"));
+        assert_eq!(in_c("ii6 iiM6 iiadd6"), split("Dm6 Dm6 Dm6"));
+    }
+
+    #[test]
+    fn test_lowercase_numerals_keep_augmented_chord_types() {
+        assert_eq!(
+            in_c("ii+ iiaug ii7#5 ii+7 ii9#5 ii9+"),
+            split("D+ Daug D7#5 D+7 D9#5 D9+")
+        );
+    }
+
+    #[test]
+    fn test_lowercase_numerals_keep_chord_types_without_a_minor_form() {
+        // a minor third would be the same note as the #9
+        assert_eq!(
+            in_c("ii7#9 ii7(#9) ii7b5#9 ii7alt"),
+            split("D7#9 D7(#9) D7b5#9 D7alt")
+        );
+        // no third to make minor
+        assert_eq!(
+            in_c("ii5 ii7sus4 ii(no3) ii7(no3)"),
+            split("D5 D7sus4 D(no3) D7(no3)")
+        );
+        // the 11 chord has no third, so it falls back to its minor name
+        assert_eq!(in_c("ii11"), split("Dm11"));
+    }
+
+    #[test]
+    fn test_lowercase_numerals_with_a_flat_fifth_are_diminished() {
+        assert_eq!(
+            in_c("ii7b5 ii7(b5) iiMb5 ii9b5 ii7b5b13"),
+            split("Dm7b5 Dm7(b5) Ddim Dm9b5 Dm7b5b13")
+        );
+    }
+
+    #[test]
+    fn test_lowercase_numerals_with_alterations_are_minor() {
+        assert_eq!(
+            in_c("ii7b9 ii13#11 ii9#11 iiM7b9 ii11b9"),
+            split("Dm7b9 Dm13#11 Dm9#11 DmM7b9 Dm11b9")
+        );
+        assert_eq!(
+            in_c("ii7(b9) ii11(b9) ii(b9) ii13(b9) iimaj7(#11)"),
+            split("Dm7(b9) Dm11(b9) Dm(b9) Dm13(b9) Dmmaj7(#11)")
+        );
+        // a b5 lowers the fifth and a #11 keeps it
+        assert_eq!(
+            in_c("ii6b5 ii6#11 ii7b5b9 ii7b9#11"),
+            split("Dm6b5 Dm6#11 Dm7b5b9 Dm7b9#11")
+        );
+        // a listed and a composed spelling of the same chord give the same chord
+        let intervals: Vec<String> = in_c("ii7b9 ii7(b9)")
+            .iter()
+            .map(|c| {
+                crate::chord::get(c.as_str())
+                    .unwrap()
+                    .parts()
+                    .intervals
+                    .join(" ")
+            })
+            .collect();
+        assert_eq!(intervals, ["1P 3m 5P 7m 9m", "1P 3m 5P 7m 9m"]);
+    }
+
+    #[test]
+    fn test_no_chord_isnt_a_chord_type() {
+        assert_eq!(in_c("INC IN.C. Vnc iNC VNC/E"), ["", "", "", "", ""]);
+    }
+
+    #[test]
+    fn test_every_spelling_of_each_chord_type_gives_the_same_chord() {
+        let mut failed: Vec<String> = vec![];
+        for t in all_chord_types() {
+            let chords: Vec<String> = t
+                .aliases
+                .iter()
+                .map(|alias| from_roman_numerals("C", &[format!("ii{alias}").as_str()]).remove(0))
+                .collect();
+            if chords.iter().any(String::is_empty) {
+                failed.push(t.aliases.join(" "));
+            }
+            let mut intervals: Vec<String> = chords
+                .iter()
+                .map(|c| {
+                    get_chord_type(c.get(1..).unwrap_or_default())
+                        .map_or(String::new(), |t| t.intervals.join(" "))
+                })
+                .collect();
+            intervals.sort();
+            intervals.dedup();
+            if intervals.len() > 1 {
+                failed.push(chords.join(" "));
+            }
+        }
+        assert!(failed.is_empty(), "{failed:?}");
+    }
+
+    #[test]
+    fn test_unknown_chord_types_give_an_empty_chord() {
+        assert_eq!(
+            in_c("V65 It6 N6 Cad64 VIIb5 bIIImaj4 I/b3 V7/"),
+            ["", "", "", "", "", "", "", ""]
+        );
+        // the leadsheet meaning of I6 is kept: it's an added-sixth chord
+        assert_eq!(in_c("I6"), split("C6"));
+        assert_eq!(from_roman_numerals("", &["V7"]), [""]);
+    }
+
+    #[test]
+    fn test_acceptance() {
+        assert_eq!(
+            from_roman_numerals("C", &["V7(b9)", "Imaj7(no3)", "iimaj7"]),
+            ["G7(b9)", "Cmaj7(no3)", "DmMaj7"]
+        );
+        assert_eq!(in_c("ii ii7 viidim7 V7/V"), split("Dm Dm7 Bdim7 D7"));
+    }
+
+    #[test]
     fn test_abstract() {
         let roman = to_roman_numerals("C", &["Cmaj7", "Dm7", "G7"]);
         assert_eq!(roman, ["Imaj7", "IIm7", "V7"]);
@@ -260,7 +414,10 @@ mod tests {
             in_c("V7(b9) Imaj7(no3) IV(add9) V7(b9,#11) bVII7(#11)"),
             split("G7(b9) Cmaj7(no3) F(add9) G7(b9,#11) Bb7(#11)")
         );
-        assert_eq!(in_c("V7(b9)/V I(add9)/E"), split("D7(b9) C(add9)/E"));
+        assert_eq!(
+            in_c("V7(b9)/V I(add9)/E ii(add9)"),
+            split("D7(b9) C(add9)/E Dm(add9)")
+        );
     }
 
     #[test]
@@ -284,7 +441,11 @@ mod tests {
         );
         // nested
         assert_eq!(in_c("V/V/V V7/V/ii"), split("A E7"));
-        assert_eq!(in_c("V7/x V7/V/x"), ["G7/x", ""]);
+        assert_eq!(
+            from_roman_numerals("Eb", &split("I V7/ii ii V7 I")),
+            split("Eb C7 Fm Bb7 Eb")
+        );
+        assert_eq!(in_c("V7/x V7/V/x"), ["", ""]);
     }
 
     #[test]
@@ -307,7 +468,7 @@ mod tests {
 
     #[test]
     fn test_a_bass_note_after_a_slash() {
-        assert_eq!(in_c("I/E V7/B vi7/G"), split("C/E G7/B A7/G"));
+        assert_eq!(in_c("I/E V7/B i/Eb vi7/G"), split("C/E G7/B Cm/Eb Am7/G"));
     }
 
     #[test]
