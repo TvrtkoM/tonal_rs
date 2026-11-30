@@ -136,6 +136,40 @@ the next major version.
 - `roman_numeral::tokenize_applied`: use `roman_numeral::tokenize`, which returns the same
   5-tuple.
 
+## [1.4.0] - 2026-11-30
+
+### Added
+
+- `chord::formula`: the degree names of a chord, from the root, as in chord symbols (`Cm7` is
+  `1 b3 5 b7`; a slash bass doesn't change it).
+- `chord::degree_of` and `chord::note_of`: the degree of a note in a chord and back
+  (`degree_of("C7b9", "Db")` is `b9`, `note_of("C7b9", "b9")` is `Db`). A note outside the chord
+  gets its most probable degree: `degree_of("C7", "F")` is `11`, `degree_of("C", "A")` is `6`.
+- `chord::degrees_by_importance`: a chord's degrees in the order jazz voicings keep them
+  (`C13` is `3 b7 13 1 9 5`, `Cm7b5` is `b3 b7 b5 1`).
+- `chord::bass`: the slash bass or the tonic, optionally with an octave (`bass("C7/E", Some(2))`
+  is `E2`).
+- `chord::tensions`: the available tensions of a chord, without those it already has (`C7` is
+  `b9 9 #9 #11 b13 13`, `C9` is `#11 b13 13`).
+- `chord::classify` with `chord::ClassifyOptions` (`key`, `tensions`, `scale`) and
+  `chord::NoteClass` (`ChordTone`, `Tension`, `Avoid`, `Outside`): `classify("C7", "F", ..)` is
+  `Some(Avoid)`.
+- `chord::chord_scales_with` and `chord::ChordScaleOptions` (`key`, `tensions`): the scales of
+  `chord::chord_scales`, ranked in a key (`D7` in `C major` starts with `mixolydian`,
+  `lydian dominant`, `mixolydian b6`). Without `key` it is `chord::chord_scales`.
+- `chord::chord_scale`: the best scale for a chord, alone or in a key (`Cm7b5` is `C locrian`,
+  `Dm7b5` in `C major` is `D locrian #2`).
+- `chord::fit_degree`, `chord::fit_note`, `chord::FitOptions` (`scale`, `bass`, `keep`) and
+  `chord::FitKeep`: the degree or note that plays the same role in another chord
+  (`fit_note("E4", "C7", "Fm7b5", ..)` is `Ab4`).
+- `chord::substitutes` with `chord::SubstitutesOptions` (`next`, `kinds`, `minor`),
+  `chord::Substitute` and `chord::SubstituteKind`: tritone substitute, backdoor, contained
+  chords, related ii, and with `next` the secondary and substitute dominants and the passing
+  diminished chord (`G7` gives `Db7`, `Bb7`, `Bdim` and `Dm7 G7`).
+- `chord::tritone_substitute` (`G7` → `Db7`, `F#7` → `C7`).
+- `chord::containing` and `chord::ContainingChord`: the chords (by default maj7, 7 and m7) that
+  have a note as a chord tone or tension, with its degree (`C` is the `3` of `Abmaj7`).
+
 ## [1.3.0] - 2026-11-29
 
 ### Added
