@@ -79,8 +79,9 @@ the next major version.
   bb3`. `neapolitan minor`: `lydian #6`, `mixolydian augmented`, `aeolian #4`, `locrian
   dominant`, `ionian #2` and `ultralocrian bb3`. `double harmonic major`: `lydian #2 #6`,
   `ultraphrygian`, `ionian augmented #2` and `locrian bb3 bb7`. Scale detection and
-  `chord::chord_scales` can now return them: `chord::chord_scales("C7b9")` also lists `phrygian
-  b4` and `mixolydian b2`.
+  `chord::chord_scales` can now return them: `chord::chord_scales("C7b9", ..)` also lists
+  `phrygian b4` and `mixolydian b2`, and `chord::chord_scale("C7#9b13", ..)` is `C phrygian
+  b4` (was `C spanish heptatonic`).
 - **Breaking** Scale types gain aliases: `lydian b3` (`lydian diminished`), `lydian augmented
   #6` (`leading whole tone`), `freygish` and `spanish gypsy` (`phrygian dominant`), `byzantine`
   and `gypsy major` (`double harmonic major`).
@@ -130,11 +131,16 @@ the next major version.
   a chord type, listed or composed: `V65`, `It6`, `VIIb5`, `bIIImaj4`, `I/b3`, `V7/`, `V7/x`
   (were `G65`, `Ct6`, `Bb5`, `Ebmaj4`, `C/b3`, `G7/`, `G7/x`), and `INC` (was `CNC`). An empty
   tonic gives `""` too: `from_roman_numerals("", ["V7"])` is `[""]` (was `["7"]`).
+- **Breaking** `chord::chord_scales` takes a `chord::ChordScaleOptions` (`key`, `tensions`) and
+  ranks the scales in `key` when one is given: write `chord_scales("C7b9", Default::default())`
+  for the order of the scale dictionary, and `chord_scales("D7", ChordScaleOptions { key:
+  Some("C major".into()), ..Default::default() })` to rank them.
 
 ### Deprecated
 
 - `roman_numeral::tokenize_applied`: use `roman_numeral::tokenize`, which returns the same
   5-tuple.
+- `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
 
 ## [1.4.0] - 2026-11-30
 

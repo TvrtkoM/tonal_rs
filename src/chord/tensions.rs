@@ -192,8 +192,8 @@ mod tests {
     }
 
     use crate::chord::{
-        ChordScaleOptions, ClassifyOptions, NoteClass, chord_scale, chord_scales,
-        chord_scales_with, classify, get, note_of, tensions,
+        ChordScaleOptions, ClassifyOptions, NoteClass, chord_scale, chord_scales, classify, get,
+        note_of, tensions,
     };
     use crate::chord_type::all as chord_types;
     use crate::pitch_note::note;
@@ -384,15 +384,31 @@ mod tests {
     }
 
     #[test]
+    fn test_chord_scales_without_options_in_catalogue_order() {
+        assert_eq!(
+            chord_scales("C7b9", ChordScaleOptions::default()),
+            [
+                "phrygian dominant",
+                "flamenco",
+                "phrygian b4",
+                "mixolydian b2",
+                "spanish heptatonic",
+                "half-whole diminished",
+                "chromatic",
+            ]
+        );
+    }
+
+    #[test]
     fn test_chord_scales_ranked_in_a_key() {
-        let ranked = chord_scales_with("D7", in_key("C major"));
+        let ranked = chord_scales("D7", in_key("C major"));
         assert_eq!(
             ranked[..3],
             ["mixolydian", "lydian dominant", "mixolydian b6"]
         );
         let mut sorted = ranked.clone();
         sorted.sort();
-        let mut unranked = chord_scales("D7");
+        let mut unranked = chord_scales("D7", ChordScaleOptions::default());
         unranked.sort();
         assert_eq!(sorted, unranked);
     }
@@ -447,9 +463,9 @@ mod tests {
 
     #[test]
     fn test_chord_scales_invalid() {
-        assert!(chord_scales_with("nonsense", in_key("C major")).is_empty());
-        assert!(chord_scales_with("C7", in_key("nonsense")).is_empty());
-        assert!(chord_scales_with("7", in_key("C major")).is_empty());
+        assert!(chord_scales("nonsense", in_key("C major")).is_empty());
+        assert!(chord_scales("C7", in_key("nonsense")).is_empty());
+        assert!(chord_scales("7", in_key("C major")).is_empty());
         assert_eq!(chord_scale("nonsense", ChordScaleOptions::default()), "");
         assert_eq!(chord_scale("C7", in_key("C nonsense")), "");
     }

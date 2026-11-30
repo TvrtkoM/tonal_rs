@@ -16,7 +16,7 @@
 //! [`formula`] gives them (`"Cm7"` is `1 b3 5 b7`), [`degree_of`] and
 //! [`note_of`] map notes to degrees and back, and [`degrees_by_importance`]
 //! sorts them as jazz voicings keep them. [`tensions`] and [`classify`] tell
-//! which notes fit over a chord, [`chord_scale`] and [`chord_scales_with`]
+//! which notes fit over a chord, [`chord_scale`] and [`chord_scales`]
 //! choose its scales in a key, [`fit_degree`] and [`fit_note`] move a note to
 //! another chord, and [`substitutes`], [`tritone_substitute`] and
 //! [`containing`] find chords that can take a chord's place or harmonise a
@@ -558,22 +558,7 @@ pub fn transpose(chord_name: &str, interval: &str) -> String {
     format!("{}{kind}{slash}", transpose_note(tonic, interval))
 }
 
-/// Get the names of scales that contain all the notes of the chord, in the
-/// order of the scale dictionary.
-///
-/// Returns an empty vector for an invalid chord. [`chord_scales_with`] ranks
-/// them in a key.
-///
-/// ```rust
-/// use tonal_rs::chord;
-/// assert_eq!(chord::chord_scales("C7b9")[0], "phrygian dominant");
-/// assert!(chord::chord_scales("nonsense").is_empty());
-/// ```
-pub fn chord_scales(name: &str) -> Vec<String> {
-    chord_scales_with(name, ChordScaleOptions::default())
-}
-
-/// Options of [`chord_scales_with`], [`chord_scale`] and, through
+/// Options of [`chord_scales`], [`chord_scale`] and, through
 /// [`ClassifyOptions`], [`classify`].
 ///
 /// ```rust
@@ -594,8 +579,8 @@ pub struct ChordScaleOptions {
 /// Get the names of the scales that contain all the notes of the chord,
 /// ranked in `key` when one is given.
 ///
-/// Without `key`, it is [`chord_scales`]: the order of the scale dictionary.
-/// With `key`, the same scales come in this order:
+/// Without `key`, they come in the order of the scale dictionary. With `key`,
+/// the same scales come in this order:
 ///
 /// 1. the key's own scale (its mode on the chord's root), if it contains the
 ///    chord;
@@ -615,12 +600,24 @@ pub struct ChordScaleOptions {
 ///
 /// ```rust
 /// use tonal_rs::chord::{self, ChordScaleOptions};
+/// assert_eq!(
+///     chord::chord_scales("C7b9", Default::default()),
+///     [
+///         "phrygian dominant",
+///         "flamenco",
+///         "phrygian b4",
+///         "mixolydian b2",
+///         "spanish heptatonic",
+///         "half-whole diminished",
+///         "chromatic",
+///     ]
+/// );
 /// let options = ChordScaleOptions { key: Some("C major".into()), ..Default::default() };
-/// let ranked = chord::chord_scales_with("D7", options);
+/// let ranked = chord::chord_scales("D7", options);
 /// assert_eq!(ranked[..3], ["mixolydian", "lydian dominant", "mixolydian b6"]);
-/// assert_eq!(chord::chord_scales_with("C7b9", Default::default()), chord::chord_scales("C7b9"));
+/// assert!(chord::chord_scales("nonsense", Default::default()).is_empty());
 /// ```
-pub fn chord_scales_with(chord: &str, options: ChordScaleOptions) -> Vec<String> {
+pub fn chord_scales(chord: &str, options: ChordScaleOptions) -> Vec<String> {
     let Some(c) = chord.into_chord() else {
         return vec![];
     };
@@ -629,6 +626,22 @@ pub fn chord_scales_with(chord: &str, options: ChordScaleOptions) -> Vec<String>
         return scales.iter().map(|s| s.name.clone()).collect();
     }
     rank_scales(&c, &scales, &options)
+}
+
+/// Get the names of the scales that contain all the notes of the chord,
+/// ranked in `key` when one is given. It is [`chord_scales`].
+///
+/// ```rust
+/// # #![allow(deprecated)]
+/// use tonal_rs::chord;
+/// assert_eq!(
+///     chord::chord_scales_with("C7b9", Default::default()),
+///     chord::chord_scales("C7b9", Default::default())
+/// );
+/// ```
+#[deprecated(note = "use `chord::chord_scales`, which takes the same options")]
+pub fn chord_scales_with(chord: &str, options: ChordScaleOptions) -> Vec<String> {
+    chord_scales(chord, options)
 }
 
 // The scale types that contain all the notes of a chord
@@ -641,7 +654,7 @@ fn including_scales(chord: &Chord) -> Vec<&'static ScaleType> {
 }
 
 /// Get the best scale for a chord: the first of
-/// [`chord_scales_with`]'s ranking, on the chord's tonic. Without `key`, the
+/// [`chord_scales`]' ranking, on the chord's tonic. Without `key`, the
 /// common chord scales that agree with the chord come first.
 ///
 /// Returns `""` for an invalid chord, a chord without tonic or an invalid key.
@@ -1598,7 +1611,7 @@ mod tests {
     #[test]
     fn test_chord_scales() {
         assert_eq!(
-            chord_scales("C7b9"),
+            chord_scales("C7b9", ChordScaleOptions::default()),
             [
                 "phrygian dominant",
                 "flamenco",
@@ -2032,7 +2045,9 @@ mod tests {
         );
         assert_eq!(get(("D", "7(no3)")).unwrap().notes, w("D A C"));
         assert_eq!(degrees("7(no3)", Some("C4"))(3), "Bb4");
-        assert!(chord_scales("Cm7b5b9").contains(&"locrian".to_string()));
+        assert!(
+            chord_scales("Cm7b5b9", ChordScaleOptions::default()).contains(&"locrian".to_string())
+        );
     }
 
     #[test]
@@ -2085,7 +2100,7 @@ mod tests {
         assert!(get_chord("NC", Some("C"), None).is_none());
         assert!(notes("N.C.", None).is_empty());
         assert_eq!(transpose("N.C.", "P5"), "N.C.");
-        assert!(chord_scales("N.C.").is_empty());
+        assert!(chord_scales("N.C.", ChordScaleOptions::default()).is_empty());
         assert!(extended("N.C.").is_empty());
         assert!(reduced("N.C.").is_empty());
     }
@@ -2325,24 +2340,32 @@ mod tests {
     }
 
     #[test]
-    fn test_chord_scales_with_without_key() {
-        assert_eq!(
-            chord_scales_with("C7b9", ChordScaleOptions::default()),
-            chord_scales("C7b9")
-        );
+    fn test_chord_scales_without_key() {
+        let unranked = chord_scales("C7b9", ChordScaleOptions::default());
         let tensions_only = ChordScaleOptions {
             tensions: Some(w("9")),
             ..Default::default()
         };
-        assert_eq!(
-            chord_scales_with("C7b9", tensions_only),
-            chord_scales("C7b9")
-        );
+        assert_eq!(chord_scales("C7b9", tensions_only), unranked);
         let empty_key = ChordScaleOptions {
             key: Some(String::new()),
             ..Default::default()
         };
-        assert_eq!(chord_scales_with("C7b9", empty_key), chord_scales("C7b9"));
+        assert_eq!(chord_scales("C7b9", empty_key), unranked);
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn test_chord_scales_with_is_chord_scales() {
+        let in_c = || ChordScaleOptions {
+            key: Some("C major".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            chord_scales_with("C7b9", ChordScaleOptions::default()),
+            chord_scales("C7b9", ChordScaleOptions::default())
+        );
+        assert_eq!(chord_scales_with("D7", in_c()), chord_scales("D7", in_c()));
     }
 
     #[test]
