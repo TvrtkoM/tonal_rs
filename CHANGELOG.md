@@ -11,6 +11,15 @@ the next major version.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-01
+
+### Changed
+
+- **Breaking** `chord::SubstitutesOptions::kinds` is an `Option<Vec<SubstituteKind>>`: `None`
+  (the default) means every kind and `Some(vec![])` means none, as in tonal (an empty vec meant
+  every kind). Wrap the kinds in `Some(..)`; use `None` instead of an empty vec for every kind.
+  This is an exception to the policy above, made alike in 1.4.1, 1.5.1 and 1.6.1.
+
 ## [1.5.0] - 2026-12-01
 
 ### Added
