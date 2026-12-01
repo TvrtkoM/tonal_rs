@@ -161,6 +161,32 @@ the next major version.
   5-tuple.
 - `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
 
+## [1.6.0] - 2026-12-01
+
+### Added
+
+- `key::analyze_chord` with `key::AnalyzeChordOptions` (`previous`, `next`), returning
+  `key::ChordReading`s (`chord`, `numeral`, `degree`, `source`, `function`, `scale`, `target`,
+  `resolution`, `chord_scale`): every reading of a chord in a key, ranked
+  (`analyze_chord("C major", "A7", ..)` before `Dm7` is `V7/ii`, a functioning secondary
+  dominant). The key is `"C major"`, `"A minor"` or a tonic alone. With `key::ChordSource`
+  (`Diatonic`, `SecondaryDominant`, `TritoneSubstitute`, `RelatedTwo`, `Borrowed`, `Backdoor`,
+  `PassingDiminished`, `CommonToneDiminished`, `Chromatic`), `key::HarmonicFunction` (`T`, `SD`,
+  `D`) and `key::Resolution` (`Functioning`, `NonFunctioning`).
+- `key::borrowed_chords` and `key::BorrowedChord` (`chord`, `numeral`, `from`, `replaces`): the
+  chords a key borrows from its parallel scales (`C major` borrows `Ebmaj7` from `C minor`, for
+  `IV` or `V7`).
+- `key::substitutes` with `key::KeySubstitutesOptions` (`next`, `kinds`, `minor`), returning
+  `key::KeySubstitute`s of a `key::KeySubstituteKind` (a `chord::SubstituteKind`, `Diatonic` or
+  `Borrowed`): `chord::substitutes`, then the key's chords with the same function and the
+  borrowed chords that replace it (`Fmaj7` in C gives `Am`, `Dm7`, `Ebmaj7`, `Fm7`, `Fm6`,
+  `Bbmaj7`).
+- `key::pivot_chords` with `key::PivotChordsOptions` (`sevenths`, `chromatic`), returning
+  `key::PivotChord`s (`chord`, `from`, `to`, `from_source`, `to_source`): the chords two keys
+  share, with their numeral in each (`C major` and `G major` share `C Em G Am`; with
+  `chromatic`, also `D`, `V/V` in C).
+- `key::major_tonic_from_key_signature("")` is `Some("C")` (was `None`).
+
 ## [1.5.0] - 2026-12-01
 
 ### Added
