@@ -134,11 +134,15 @@ impl std::fmt::Display for Scale {
 
 /// Split a scale name into `(tonic, type)`.
 ///
+/// The type is the text after the first space, in lower case, also when the
+/// tonic's name is longer than the text it was read from (`Cx` is `C##`).
+///
 /// ```rust
 /// use tonal_rs::scale;
 /// let (tonic, kind) = scale::tokenize("C major");
 /// assert_eq!(tonic, "C");
 /// assert_eq!(kind, "major");
+/// assert_eq!(scale::tokenize("Cx major"), ("C##".into(), "major".into()));
 /// ```
 pub fn tokenize(name: &str) -> (String, String) {
     let head = match name.find(' ') {
@@ -153,11 +157,9 @@ pub fn tokenize(name: &str) -> (String, String) {
         return (n.name, String::new());
     };
 
-    let typ = name
-        .chars()
-        .skip(tonic.name.chars().count() + 1)
-        .collect::<String>()
-        .to_lowercase();
+    // the type starts after the space: the tonic's name can be longer than
+    // the text it was read from ("Cx" is "C##")
+    let typ = name[head.len() + 1..].to_lowercase();
 
     (tonic.name, typ)
 }
@@ -205,14 +207,7 @@ fn parse_tuple(src: (&str, &str)) -> Option<Scale> {
 
 fn parse_str(src: &str) -> Option<Scale> {
     let (t1, t2) = tokenize(src);
-    parse_tuple((t1.as_str(), t2.as_str())).or_else(|| {
-        // The type starts after the first space, also when the tonic's name
-        // is longer than the text it was read from ("Cx" is "C##").
-        let i = src.find(' ')?;
-        let head = &src[..i];
-        let _ = head.into_note()?;
-        parse_tuple((head, src[i + 1..].to_lowercase().as_str()))
-    })
+    parse_tuple((t1.as_str(), t2.as_str()))
 }
 
 /// Conversion into a [`Scale`], implemented for a name (`&str`) or a
@@ -938,11 +933,14 @@ pub struct ScaleChordsOptions {
 
 /// Get the chord built on each degree of a scale, by stacking scale notes.
 ///
-/// The symbol is a chord type with the notes over the root, as
-/// [`chord_detect::detect`](crate::chord_detect::detect) names them, and a
-/// major triad is written without quality (`C`). When no chord type has the
-/// notes, the symbol is empty. A scale without tonic gives an empty vector,
-/// as does a `size` or `step` of 0.
+/// The symbol is the chord type whose intervals spell the notes, as
+/// [`chord_detect::detect`](crate::chord_detect::detect) names them (Eb G B D
+/// is `Ebmaj7#5`, not `EbM7b6`). When no type spells them, it is a type with
+/// the same notes over the same root, which can spell a note differently: the
+/// diminished scale's Eb Gb A is `Ebdim`. A major triad is written without
+/// quality (`C`). When no chord type has the notes, the symbol is empty. A
+/// scale without tonic gives an empty vector, as does a `size` or `step` of
+/// 0.
 ///
 /// With `all`, it lists every chord type whose notes are all in the scale,
 /// rooted on each degree: the chords to choose from in a key. They come by
@@ -979,6 +977,17 @@ pub struct ScaleChordsOptions {
 /// assert_eq!(
 ///     symbols,
 ///     ["Bm", "Bm7", "D", "Dmaj7", "Em", "Em7", "F#m", "F#m7", "G", "Gmaj7", "A", "A7"],
+/// );
+///
+/// let all = ScaleChordsOptions { all: true, ..Default::default() };
+/// let on_seventh: Vec<String> = scale::chords("C major", all)
+///     .into_iter()
+///     .filter(|c| c.degree == 7)
+///     .map(|c| c.symbol)
+///     .collect();
+/// assert_eq!(
+///     on_seventh,
+///     ["Bdim", "Bm7b5", "Bm7#5", "Bmb6b9", "Bquartal", "Bm#5", "B7#5sus4"],
 /// );
 /// ```
 pub fn chords(scale: &str, options: ScaleChordsOptions) -> Vec<ScaleChord> {
@@ -1281,6 +1290,9 @@ mod tests {
     fn test_tokenize() {
         assert_eq!(tokenize("c major"), ("C".into(), "major".into()));
         assert_eq!(tokenize("cb3 major"), ("Cb3".into(), "major".into()));
+        assert_eq!(tokenize("Cx major"), ("C##".into(), "major".into()));
+        assert_eq!(tokenize("fx4 dorian"), ("F##4".into(), "dorian".into()));
+        assert_eq!(tokenize("Cx"), ("C##".into(), "".into()));
         assert_eq!(
             tokenize("melodic minor"),
             ("".into(), "melodic minor".into())
@@ -1406,6 +1418,7 @@ mod tests {
             w("C C# D F B Cb")
         );
         assert_eq!(scale_notes(&["D4", "c#5", "A5", "F#6"]), w("D F# A C#"));
+        assert_eq!(scale_notes(&["C4", "B#3", "C5", "E4"]), w("C B# E"));
     }
 
     #[test]
@@ -1440,6 +1453,51 @@ mod tests {
                 ("A", "minor pentatonic"),
             ])
         );
+        assert_eq!(
+            mode_names("C whole tone pentatonic"),
+            expect(&[("C", "whole tone pentatonic")])
+        );
+        assert_eq!(
+            mode_names("C harmonic major"),
+            expect(&[
+                ("C", "harmonic major"),
+                ("D", "dorian b5"),
+                ("E", "phrygian b4"),
+                ("F", "lydian diminished"),
+                ("G", "mixolydian b2"),
+                ("Ab", "lydian augmented #2"),
+                ("B", "locrian bb7"),
+            ])
+        );
+    }
+
+    #[test]
+    fn test_mode_names_of_every_seven_note_family() {
+        for family in [
+            "major",
+            "melodic minor",
+            "harmonic minor",
+            "harmonic major",
+            "neapolitan major",
+            "neapolitan minor",
+            "double harmonic major",
+        ] {
+            assert_eq!(mode_names(family).len(), 7, "{family}");
+        }
+    }
+
+    #[test]
+    fn test_balinese_is_an_alias_of_neapolitan_minor() {
+        let scale = get("C balinese").unwrap();
+        assert_eq!(scale.name, "C neapolitan minor");
+        assert_eq!(scale.kind, "neapolitan minor");
+        assert_eq!(scale.notes, w("C Db Eb F G Ab B"));
+    }
+
+    #[test]
+    fn test_the_notes_of_a_new_mode() {
+        assert_eq!(get("D dorian b5").unwrap().notes, w("D E F G Ab B C"));
+        assert_eq!(get("B altered bb3").unwrap().notes, w("B C Db Eb F G A"));
     }
 
     #[test]
@@ -1611,11 +1669,6 @@ mod tests {
     }
 
     #[test]
-    fn test_tokenize_x_without_type() {
-        assert_eq!(tokenize("Cx"), ("C##".into(), "".into()));
-    }
-
-    #[test]
     fn test_get_with_x() {
         assert_eq!(get("Cx major"), get("C## major"));
         assert_eq!(get("Cx major").unwrap().tonic, "C##");
@@ -1623,6 +1676,9 @@ mod tests {
             get("Fx4 minor").unwrap().notes,
             w("F##4 G##4 A#4 B#4 C##5 D#5 E#5")
         );
+        // the type starts right after the first space
+        assert_eq!(get("Cx  major"), None);
+        assert_eq!(get("Cx xmajor"), None);
     }
 
     #[test]
@@ -1889,6 +1945,18 @@ mod tests {
             w("Am Bdim C Dm Em F G")
         );
         assert_eq!(
+            symbols("C melodic minor", some(4)),
+            w("CmMaj7 Dm7 Ebmaj7#5 F7 G7 Am7b5 Bm7b5")
+        );
+        assert_eq!(
+            symbols("C harmonic minor", some(4)),
+            w("CmMaj7 Dm7b5 Ebmaj7#5 Fm7 G7 Abmaj7 Bdim7")
+        );
+        assert_eq!(
+            symbols("C harmonic major", some(4)),
+            w("Cmaj7 Dm7b5 Em7 FmMaj7 G7 Abmaj7#5 Bdim7")
+        );
+        assert_eq!(
             symbols("F# major", Default::default()),
             w("F# G#m A#m B C# D#m E#dim")
         );
@@ -1930,11 +1998,21 @@ mod tests {
             ]
         );
         assert_eq!(symbols("C major", stacked(None, Some(3))), vec![""; 7]);
+        assert_eq!(symbols("C major", stacked(Some(4), Some(3)))[1], "Dquartal");
         assert_eq!(chord_notes("C major", stacked(None, Some(1)))[0], "C D E");
     }
 
     #[test]
     fn test_chords_names() {
+        // B, not Cb: maj7#5, not M7b6
+        assert_eq!(
+            chords("C melodic minor", some(4))[2],
+            ScaleChord {
+                degree: 3,
+                notes: w("Eb G B D"),
+                symbol: "Ebmaj7#5".into(),
+            }
+        );
         // no chord type spells Eb Gb A (Bbb): a type with the same notes
         assert_eq!(
             symbols("C diminished", Default::default()),
@@ -2206,6 +2284,12 @@ mod tests {
             .collect();
         assert_eq!(seventh[0], "Bdim");
         assert!(seventh.contains(&"Bm7b5"));
+        assert_eq!(
+            seventh,
+            [
+                "Bdim", "Bm7b5", "Bm7#5", "Bmb6b9", "Bquartal", "Bm#5", "B7#5sus4"
+            ]
+        );
         let complexity = |symbol: &str| crate::chord::get(symbol).unwrap().complexity();
         for d in 1..=7 {
             let c: Vec<u32> = list
@@ -2263,12 +2347,9 @@ mod tests {
             let pcs = chroma_set(&scale.notes);
             for c in chords(name, all_of(&[])) {
                 assert!(chroma_set(&c.notes).iter().all(|p| pcs.contains(p)));
-                // the notes of the symbol, on a scale note; a symbol of the
-                // "b9sus" type reads as a flat root ("Eb9sus" is not E b9sus)
-                if !c.symbol.ends_with("b9sus") {
-                    let parsed = crate::chord::get(c.symbol.as_str()).unwrap();
-                    assert_eq!(c.notes, parsed.notes, "{name} {}", c.symbol);
-                }
+                // the notes of the symbol, on a scale note
+                let parsed = crate::chord::get(c.symbol.as_str()).unwrap();
+                assert_eq!(c.notes, parsed.notes, "{name} {}", c.symbol);
                 assert_eq!(scale.notes[c.degree as usize - 1], c.notes[0]);
             }
         }

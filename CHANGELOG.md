@@ -135,6 +135,25 @@ the next major version.
   ranks the scales in `key` when one is given: write `chord_scales("C7b9", Default::default())`
   for the order of the scale dictionary, and `chord_scales("D7", ChordScaleOptions { key:
   Some("C major".into()), ..Default::default() })` to rank them.
+- **Breaking** `scale::tokenize` reads the type after the first space, also when the tonic's name
+  is longer than the text it was read from: `tokenize("Cx major")` is `("C##", "major")` (was
+  `("C##", "ajor")`). `scale::get("Cx  major")` and `scale::get("Cx xmajor")` are `None` (were
+  `C## major`).
+- **Breaking** `scale::chords` names the stacked chords with the chord types and the
+  `chord_detect::detect` of tonal 6.18, which prefers the type that spells the notes:
+  `C melodic minor` with `size: Some(4)` is `CmMaj7 Dm7 Ebmaj7#5 F7 G7 Am7b5 Bm7b5` (was
+  `"" Dm7 EbM7b6 ...`), `C harmonic minor` starts `CmMaj7 Dm7b5 Ebmaj7#5` (was `"" Dm7b5
+  EbM7b6`), `C harmonic major` is `Cmaj7 Dm7b5 Em7 FmMaj7 G7 Abmaj7#5 Bdim7` (was `... ""
+  ... AbM7b6 ...`), and the fourths `D G C F` are `Dquartal` (was `D4`).
+- **Breaking** `scale::scale_chords` and `scale::chords` with `all` list the new chord types and
+  use the new first symbols: `scale_chords("major")` gains `Madd4` and `maj11`, and degree 7 of
+  `C major` with `all` is `Bdim Bm7b5 Bm7#5 Bmb6b9 Bquartal Bm#5 B7#5sus4` (`Bquartal` was
+  `B4`).
+- **Breaking** `scale::mode_names` lists the new modes, seven for each seven-note family:
+  `mode_names("C harmonic major")` is `C harmonic major`, `D dorian b5`, `E phrygian b4`,
+  `F lydian diminished`, `G mixolydian b2`, `Ab lydian augmented #2`, `B locrian bb7`.
+- **Breaking** `scale::scale_notes` removes every duplicate: `scale_notes(&["C4", "B#3", "C5",
+  "E4"])` is `C B# E` (was `C B# C E`).
 
 ### Deprecated
 
