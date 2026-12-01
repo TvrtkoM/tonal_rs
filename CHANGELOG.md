@@ -154,10 +154,6 @@ the next major version.
   `F lydian diminished`, `G mixolydian b2`, `Ab lydian augmented #2`, `B locrian bb7`.
 - **Breaking** `scale::scale_notes` removes every duplicate: `scale_notes(&["C4", "B#3", "C5",
   "E4"])` is `C B# E` (was `C B# C E`).
-- **Breaking** `chord::SubstitutesOptions::kinds` is an `Option<Vec<SubstituteKind>>`, like
-  `key::KeySubstitutesOptions::kinds`: `None` means every kind and `Some(vec![])` means none (an
-  empty vec meant every kind). Wrap the kinds in `Some(..)`; use `None` instead of an empty vec
-  for every kind.
 - **Breaking** `key::major_key` and `key::minor_key`: `secondary_dominant_supertonics` holds the
   m7b5 before a minor or diminished target and the m7 before a major one (it was the other way
   round): C major is `"" Em7b5 F#m7b5 Gm7 Am7 Bm7b5 ""` (was `"" Em7 F#m7 Gm7b5 Am7b5 Bm7 ""`).
@@ -185,6 +181,15 @@ the next major version.
   5-tuple.
 - `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
 
+## [1.6.1] - 2026-12-01
+
+### Changed
+
+- **Breaking** `chord::SubstitutesOptions::kinds` is an `Option<Vec<SubstituteKind>>`: `None`
+  (the default) means every kind and `Some(vec![])` means none, as in tonal (an empty vec meant
+  every kind). Wrap the kinds in `Some(..)`; use `None` instead of an empty vec for every kind.
+  This is an exception to the policy above, made alike in 1.4.1, 1.5.1 and 1.6.1.
+
 ## [1.6.0] - 2026-12-01
 
 ### Added
@@ -210,6 +215,15 @@ the next major version.
   share, with their numeral in each (`C major` and `G major` share `C Em G Am`; with
   `chromatic`, also `D`, `V/V` in C).
 - `key::major_tonic_from_key_signature("")` is `Some("C")` (was `None`).
+
+## [1.5.1] - 2026-12-01
+
+### Changed
+
+- **Breaking** `chord::SubstitutesOptions::kinds` is an `Option<Vec<SubstituteKind>>`: `None`
+  (the default) means every kind and `Some(vec![])` means none, as in tonal (an empty vec meant
+  every kind). Wrap the kinds in `Some(..)`; use `None` instead of an empty vec for every kind.
+  This is an exception to the policy above, made alike in 1.4.1, 1.5.1 and 1.6.1.
 
 ## [1.5.0] - 2026-12-01
 
@@ -248,6 +262,15 @@ the next major version.
 
 - The fields of `scale::ScaleDetectOptions` (`tonic`, `exact_match`) are public, so
   `scale::detect` can be called with options from outside the crate (they were private).
+
+## [1.4.1] - 2026-12-01
+
+### Changed
+
+- **Breaking** `chord::SubstitutesOptions::kinds` is an `Option<Vec<SubstituteKind>>`: `None`
+  (the default) means every kind and `Some(vec![])` means none, as in tonal (an empty vec meant
+  every kind). Wrap the kinds in `Some(..)`; use `None` instead of an empty vec for every kind.
+  This is an exception to the policy above, made alike in 1.4.1, 1.5.1 and 1.6.1.
 
 ## [1.4.0] - 2026-11-30
 
