@@ -154,6 +154,30 @@ the next major version.
   `F lydian diminished`, `G mixolydian b2`, `Ab lydian augmented #2`, `B locrian bb7`.
 - **Breaking** `scale::scale_notes` removes every duplicate: `scale_notes(&["C4", "B#3", "C5",
   "E4"])` is `C B# E` (was `C B# C E`).
+- **Breaking** `chord::SubstitutesOptions::kinds` is an `Option<Vec<SubstituteKind>>`, like
+  `key::KeySubstitutesOptions::kinds`: `None` means every kind and `Some(vec![])` means none (an
+  empty vec meant every kind). Wrap the kinds in `Some(..)`; use `None` instead of an empty vec
+  for every kind.
+- **Breaking** `key::major_key` and `key::minor_key`: `secondary_dominant_supertonics` holds the
+  m7b5 before a minor or diminished target and the m7 before a major one (it was the other way
+  round): C major is `"" Em7b5 F#m7b5 Gm7 Am7 Bm7b5 ""` (was `"" Em7 F#m7 Gm7b5 Am7b5 Bm7 ""`).
+- **Breaking** `key::major_key` and `key::minor_key`: `substitute_dominants` are spelled as
+  `chord::tritone_substitute` spells them, without double flats or `Cb`/`Fb` roots: Eb major is
+  `"" Gb7 Ab7 A7 B7 Db7 ""` (was `"" Gb7 Ab7 Bbb7 Cb7 Db7 ""`).
+- **Breaking** `key::major_key` and `key::minor_key`: `substitute_dominant_supertonics` is always
+  an m7, on the root a 5th above the new substitute dominant: C major is `"" Bbm7 Cm7 Dbm7 Ebm7
+  Fm7 ""` (was `"" Bbm7 Cm7 Dbm7b5 Ebm7b5 Fm7 ""`), Eb major is `"" Dbm7 Ebm7 Em7 F#m7 Abm7 ""`
+  (was `"" Dbm7 Ebm7 Fbm7b5 Gbm7b5 Abm7 ""`).
+- **Breaking** `key::major_key_chords` and `key::minor_key_chords` follow these supertonics and
+  substitute dominants: in C, `Em7` is `T` only (was also `ii/II`), `Am7` is `T` and `ii/V`, and
+  the `ii/` chords are `Em7b5 F#m7b5 Gm7 Am7 Bm7b5` (were `Em7 F#m7 Gm7b5 Am7b5 Bm7`).
+- **Breaking** `key::minor_key`: the harmonic minor IV chord scale is `dorian #4` (was
+  `lydian diminished`, which has a note outside the key): `F dorian #4` in C minor.
+- **Breaking** `key::analyze_chord` (`numeral` and `degree`), `key::borrowed_chords` (`numeral`)
+  and `key::pivot_chords` (`from` and `to`) write a minor or diminished chord's numeral as tonal
+  does, in lowercase with the chord type without its leading `m`: `ii7`, `ii9`, `ii7b5`, `iMaj7`,
+  `iii`, `iv7`, `iv6`, `v7` (were `iim7`, `iim9`, `iih`, `imM7`, `iiim`, `ivm7`, `ivm6`, `vm7`).
+  `pivot_chords("C", "G", ..)` is `C: I IV`, `Em: iii vi`, `G: V I`, `Am: vi ii`.
 
 ### Deprecated
 

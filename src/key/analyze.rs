@@ -872,25 +872,6 @@ mod tests {
         readings(key, name, None, None)
     }
 
-    // The readings without their numeral: a lowercase numeral is spelled for
-    // `progression::from_roman_numerals`, which reads it as written ("iim7")
-    fn unnumbered(
-        key: &str,
-        name: &str,
-        next: Option<&str>,
-        previous: Option<&str>,
-    ) -> Vec<String> {
-        let numerals: Vec<String> = analyze_chord(key, name, options(next, previous))
-            .into_iter()
-            .map(|r| r.numeral)
-            .collect();
-        readings(key, name, next, previous)
-            .into_iter()
-            .zip(numerals)
-            .map(|(r, n)| r[n.len()..].trim_start().to_string())
-            .collect()
-    }
-
     #[test]
     fn test_diatonic_chords() {
         assert_eq!(
@@ -908,38 +889,38 @@ mod tests {
             }]
         );
         assert_eq!(
-            unnumbered("C major", "Dm9", None, None),
-            ["diatonic SD (C major)"]
+            readings("C major", "Dm9", None, None),
+            ["ii9 diatonic SD (C major)"]
         );
         assert_eq!(read("C major", "Bdim"), ["viio diatonic D (C major)"]);
         assert_eq!(read("C major", "G7"), ["V7 diatonic D (C major)"]);
         assert_eq!(
-            unnumbered("C", "Dm7", None, None),
-            ["diatonic SD (C major)"]
+            readings("C", "Dm7", None, None),
+            ["ii7 diatonic SD (C major)"]
         );
     }
 
     #[test]
     fn test_vi_before_v_is_subdominant() {
         assert_eq!(
-            unnumbered("C major", "Am7", Some("G7"), None),
-            ["diatonic SD (C major)"]
+            readings("C major", "Am7", Some("G7"), None),
+            ["vi7 diatonic SD (C major)"]
         );
         assert_eq!(
-            unnumbered("C major", "Am7", Some("Dm7"), None),
-            ["diatonic T (C major)"]
+            readings("C major", "Am7", Some("Dm7"), None),
+            ["vi7 diatonic T (C major)"]
         );
     }
 
     #[test]
     fn test_minor_keys() {
         assert_eq!(
-            unnumbered("A minor", "Am7", None, None),
-            ["diatonic T (A minor)"]
+            readings("A minor", "Am7", None, None),
+            ["i7 diatonic T (A minor)"]
         );
         assert_eq!(
-            unnumbered("A minor", "Bm7b5", None, None),
-            ["diatonic SD (A minor)"]
+            readings("A minor", "Bm7b5", None, None),
+            ["ii7b5 diatonic SD (A minor)"]
         );
         assert_eq!(read("A minor", "E7"), ["V7 diatonic D (A harmonic minor)"]);
         assert_eq!(
@@ -947,8 +928,8 @@ mod tests {
             ["viio7 diatonic D (A harmonic minor)"]
         );
         assert_eq!(
-            unnumbered("A minor", "AmMaj7", None, None),
-            ["diatonic T (A harmonic minor)"]
+            readings("A minor", "AmMaj7", None, None),
+            ["iMaj7 diatonic T (A harmonic minor)"]
         );
         assert_eq!(read("A minor", "D7"), ["IV7 diatonic SD (A melodic minor)"]);
     }
@@ -1025,12 +1006,15 @@ mod tests {
     #[test]
     fn test_related_two() {
         assert_eq!(
-            unnumbered("C major", "Am7", Some("D7"), None),
-            ["related ii SD -> V functioning", "diatonic T (C major)"]
+            readings("C major", "Am7", Some("D7"), None),
+            [
+                "ii7/V related ii SD -> V functioning",
+                "vi7 diatonic T (C major)"
+            ]
         );
         assert_eq!(
-            unnumbered("C major", "Em7b5", Some("A7"), None),
-            ["related ii SD -> ii functioning"]
+            readings("C major", "Em7b5", Some("A7"), None),
+            ["ii7b5/ii related ii SD -> ii functioning"]
         );
         assert_eq!(
             analyze_chord("C major", "Am7", options(Some("D7"), None))[0].chord_scale,
@@ -1038,20 +1022,20 @@ mod tests {
         );
         // before the key's own V the ii is diatonic (or borrowed)
         assert_eq!(
-            unnumbered("C major", "Dm7", Some("G7"), None),
-            ["diatonic SD (C major)"]
+            readings("C major", "Dm7", Some("G7"), None),
+            ["ii7 diatonic SD (C major)"]
         );
         assert_eq!(
-            unnumbered("C major", "Dm7b5", Some("G7"), None),
-            ["borrowed SD (C minor)"]
+            readings("C major", "Dm7b5", Some("G7"), None),
+            ["ii7b5 borrowed SD (C minor)"]
         );
     }
 
     #[test]
     fn test_borrowed_chords() {
         assert_eq!(
-            unnumbered("C major", "Fm7", None, None),
-            ["borrowed SD (C minor)"]
+            readings("C major", "Fm7", None, None),
+            ["iv7 borrowed SD (C minor)"]
         );
         assert_eq!(read("C major", "Abmaj7"), ["bVImaj7 borrowed SD (C minor)"]);
         assert_eq!(

@@ -205,22 +205,6 @@ mod tests {
             .collect()
     }
 
-    fn chords(list: &[PivotChord]) -> Vec<&str> {
-        list.iter().map(|p| p.chord.as_str()).collect()
-    }
-
-    // The pivots on chords that aren't minor: a lowercase numeral with a
-    // chord type is spelled for `progression::from_roman_numerals`, which
-    // reads it as written ("iiim")
-    fn not_minor(list: &[PivotChord]) -> Vec<String> {
-        let minor = |p: &PivotChord| {
-            get_chord(p.chord.as_str())
-                .is_some_and(|c| c.quality == crate::chord_type::ChordQuality::Minor)
-        };
-        let kept: Vec<PivotChord> = list.iter().filter(|p| !minor(p)).cloned().collect();
-        show(&kept)
-    }
-
     fn sevenths() -> PivotChordsOptions {
         PivotChordsOptions {
             sevenths: true,
@@ -238,11 +222,17 @@ mod tests {
     #[test]
     fn test_keys_a_fifth_apart_share_four_triads() {
         let list = pivot_chords("C major", "G major", Default::default());
-        assert_eq!(chords(&list), ["C", "Em", "G", "Am"]);
-        assert_eq!(not_minor(&list), ["C: I IV", "G: V I"]);
+        assert_eq!(
+            show(&list),
+            ["C: I IV", "Em: iii vi", "G: V I", "Am: vi ii"]
+        );
+        // a tonic alone is a major key
+        assert_eq!(pivot_chords("C", "G", Default::default()), list);
         let list = pivot_chords("Eb major", "Bb major", Default::default());
-        assert_eq!(chords(&list), ["Eb", "Gm", "Bb", "Cm"]);
-        assert_eq!(not_minor(&list), ["Eb: I IV", "Bb: V I"]);
+        assert_eq!(
+            show(&list),
+            ["Eb: I IV", "Gm: iii vi", "Bb: V I", "Cm: vi ii"]
+        );
         for tonic in TONICS {
             let key = format!("{tonic} major");
             assert_eq!(
@@ -256,10 +246,17 @@ mod tests {
     #[test]
     fn test_relative_keys_share_the_seven_natural_minor_triads() {
         let list = pivot_chords("C major", "A minor", Default::default());
-        assert_eq!(chords(&list), ["C", "Dm", "Em", "F", "G", "Am", "Bdim"]);
         assert_eq!(
-            not_minor(&list),
-            ["C: I bIII", "F: IV bVI", "G: V bVII", "Bdim: viio iio"]
+            show(&list),
+            [
+                "C: I bIII",
+                "Dm: ii iv",
+                "Em: iii v",
+                "F: IV bVI",
+                "G: V bVII",
+                "Am: vi i",
+                "Bdim: viio iio",
+            ]
         );
     }
 
@@ -267,8 +264,10 @@ mod tests {
     fn test_the_three_minor_forms() {
         // C minor's melodic ii and IV, harmonic V and vii
         let list = pivot_chords("C major", "C minor", Default::default());
-        assert_eq!(chords(&list), ["Dm", "F", "G", "Bdim"]);
-        assert_eq!(not_minor(&list), ["F: IV IV", "G: V V", "Bdim: viio viio"]);
+        assert_eq!(
+            show(&list),
+            ["Dm: ii ii", "F: IV IV", "G: V V", "Bdim: viio viio"]
+        );
     }
 
     #[test]
@@ -322,17 +321,26 @@ mod tests {
     #[test]
     fn test_sevenths() {
         let list = pivot_chords("C major", "G major", sevenths());
-        assert_eq!(chords(&list), ["Cmaj7", "Em7", "Am7"]);
-        assert_eq!(not_minor(&list), ["Cmaj7: Imaj7 IVmaj7"]);
+        assert_eq!(
+            show(&list),
+            ["Cmaj7: Imaj7 IVmaj7", "Em7: iii7 vi7", "Am7: vi7 ii7"]
+        );
     }
 
     #[test]
     fn test_chromatic() {
         let list = pivot_chords("C major", "G major", chromatic());
-        assert_eq!(chords(&list), ["C", "Em", "G", "Am", "Dm", "F", "D"]);
         assert_eq!(
-            not_minor(&list),
-            ["C: I IV", "G: V I", "F: IV bVII", "D: V/V V"]
+            show(&list),
+            [
+                "C: I IV",
+                "Em: iii vi",
+                "G: V I",
+                "Am: vi ii",
+                "Dm: ii v",
+                "F: IV bVII",
+                "D: V/V V",
+            ]
         );
         assert_eq!(
             list[6],

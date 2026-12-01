@@ -246,33 +246,30 @@ pub(super) fn key_substitutes(
             minor = Some(true);
         }
     }
-    let chord_kinds: Vec<SubstituteKind> = kinds
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|k| match k {
-            KeySubstituteKind::Chord(kind) => Some(*kind),
-            _ => None,
-        })
-        .collect();
-    // asked only for the key's own kinds: none of the chord's
-    let mut result: Vec<KeySubstitute> = if kinds.is_some() && chord_kinds.is_empty() {
-        vec![]
-    } else {
-        chord_substitutes(
-            chord_name,
-            SubstitutesOptions {
-                next: options.next.clone(),
-                kinds: chord_kinds,
-                minor,
-            },
-        )
-        .into_iter()
-        .map(|s| KeySubstitute {
-            chords: s.chords,
-            kind: KeySubstituteKind::Chord(s.kind),
-        })
-        .collect()
-    };
+    // the chord's own kinds among those asked for
+    let chord_kinds: Option<Vec<SubstituteKind>> = kinds.map(|kinds| {
+        kinds
+            .iter()
+            .filter_map(|k| match k {
+                KeySubstituteKind::Chord(kind) => Some(*kind),
+                _ => None,
+            })
+            .collect()
+    });
+    let mut result: Vec<KeySubstitute> = chord_substitutes(
+        chord_name,
+        SubstitutesOptions {
+            next: options.next.clone(),
+            kinds: chord_kinds,
+            minor,
+        },
+    )
+    .into_iter()
+    .map(|s| KeySubstitute {
+        chords: s.chords,
+        kind: KeySubstituteKind::Chord(s.kind),
+    })
+    .collect();
 
     // diatonic: the key's chords with the same function, triads for a triad
     if wants(KeySubstituteKind::Diatonic) {
@@ -356,14 +353,6 @@ mod tests {
         }
     }
 
-    // Without the numeral: a lowercase numeral is spelled for
-    // `progression::from_roman_numerals`, which reads it as written ("ivm7")
-    fn unnumbered(list: Vec<BorrowedChord>) -> Vec<(String, String, Vec<String>)> {
-        list.into_iter()
-            .map(|b| (b.chord, b.from, b.replaces))
-            .collect()
-    }
-
     #[test]
     fn test_borrowed_chords_in_a_major_key() {
         let list = borrowed_chords("C major");
@@ -379,11 +368,7 @@ mod tests {
             borrowed("Bbmaj7", "bVIImaj7", "C mixolydian", &["IV"]),
             borrowed("Cmaj7#11", "Imaj7#11", "C lydian", &["I"]),
         ];
-        assert_eq!(unnumbered(list.clone()), unnumbered(expected.to_vec()));
-        // the uppercase numerals
-        for i in [1, 5, 6, 7, 8, 9] {
-            assert_eq!(list[i], expected[i]);
-        }
+        assert_eq!(list, expected);
         assert_eq!(borrowed_chords("C"), list);
     }
 
@@ -395,9 +380,7 @@ mod tests {
             borrowed("Bm7", "ii7", "A major", &["ii7b5"]),
             borrowed("Dmaj7", "IVmaj7", "A major", &["IV7"]),
         ];
-        assert_eq!(unnumbered(list.clone()), unnumbered(expected.to_vec()));
-        assert_eq!(list[0], expected[0]);
-        assert_eq!(list[2], expected[2]);
+        assert_eq!(list, expected);
         let borrowed = || only(&[KeySubstituteKind::Borrowed]);
         assert_eq!(
             show(substitutes("E minor", "F#m7b5", borrowed())),

@@ -78,7 +78,7 @@ pub struct Substitute {
 /// ```rust
 /// use tonal_rs::chord::{self, SubstituteKind, SubstitutesOptions};
 /// let options = SubstitutesOptions {
-///     kinds: vec![SubstituteKind::RelatedTwo],
+///     kinds: Some(vec![SubstituteKind::RelatedTwo]),
 ///     minor: Some(true),
 ///     ..Default::default()
 /// };
@@ -88,9 +88,9 @@ pub struct Substitute {
 pub struct SubstitutesOptions {
     /// The chord after, like `"Dm7"`: adds the approach chords to it.
     pub next: Option<String>,
-    /// Only these kinds, like `[SubstituteKind::TritoneSubstitute]`. Empty
-    /// means every kind.
-    pub kinds: Vec<SubstituteKind>,
+    /// Only these kinds, like `Some(vec![SubstituteKind::TritoneSubstitute])`.
+    /// `None` (the default) means every kind; `Some(vec![])` means none.
+    pub kinds: Option<Vec<SubstituteKind>>,
     /// The related ii is an m7b5 (for a minor target); by default (`None`), on
     /// a b9 dominant.
     pub minor: Option<bool>,
@@ -432,8 +432,8 @@ pub fn containing(note_name: &str, types: &[&str]) -> Vec<ContainingChord> {
 ///    step below `next` (its rootless V7b9): `C C#dim7` before `Dm7`.
 ///
 /// An approach chord that is the chord itself is skipped (`G7` is already the
-/// secondary dominant of `C`). A non-empty `kinds` keeps only those kinds, in
-/// the same order. Returns `[]` if the chord has no root.
+/// secondary dominant of `C`). `kinds`, when `Some`, keeps only those kinds,
+/// in the same order. Returns `[]` if the chord has no root.
 ///
 /// ```rust
 /// use tonal_rs::chord::{self, SubstituteKind, SubstitutesOptions};
@@ -459,7 +459,10 @@ pub fn substitutes(chord: &str, options: SubstitutesOptions) -> Vec<Substitute> 
     };
     let mut result = vec![];
     let mut add = |kind: SubstituteKind, chords: Vec<String>| {
-        if (options.kinds.is_empty() || options.kinds.contains(&kind))
+        if options
+            .kinds
+            .as_ref()
+            .is_none_or(|kinds| kinds.contains(&kind))
             && chords.iter().all(|c| !c.is_empty())
         {
             result.push(Substitute { chords, kind });
@@ -529,7 +532,7 @@ mod tests {
 
     fn only(kinds: &[SubstituteKind]) -> SubstitutesOptions {
         SubstitutesOptions {
-            kinds: kinds.to_vec(),
+            kinds: Some(kinds.to_vec()),
             ..Default::default()
         }
     }
@@ -792,7 +795,7 @@ mod tests {
             .collect();
         assert_eq!(g9, ["Bm7b5", "Dm6"]);
         let options = SubstitutesOptions {
-            kinds: vec![PassingDiminished],
+            kinds: Some(vec![PassingDiminished]),
             ..next("Dm7")
         };
         assert_eq!(
@@ -805,6 +808,7 @@ mod tests {
             .map(|s| s.kind)
             .collect();
         assert_eq!(kinds, [TritoneSubstitute, RelatedTwo]);
+        assert_eq!(substitutes("G7", only(&[])), []);
     }
 
     #[test]
