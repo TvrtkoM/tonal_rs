@@ -1177,7 +1177,7 @@ mod tests {
         let dominant_of = |chord: &str| {
             let options = SubstitutesOptions {
                 next: Some(chord.into()),
-                kinds: vec![SubstituteKind::SecondaryDominant],
+                kinds: Some(vec![SubstituteKind::SecondaryDominant]),
                 ..Default::default()
             };
             crate::chord::substitutes("C", options)

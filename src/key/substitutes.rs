@@ -246,33 +246,30 @@ pub(super) fn key_substitutes(
             minor = Some(true);
         }
     }
-    let chord_kinds: Vec<SubstituteKind> = kinds
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|k| match k {
-            KeySubstituteKind::Chord(kind) => Some(*kind),
-            _ => None,
-        })
-        .collect();
-    // asked only for the key's own kinds: none of the chord's
-    let mut result: Vec<KeySubstitute> = if kinds.is_some() && chord_kinds.is_empty() {
-        vec![]
-    } else {
-        chord_substitutes(
-            chord_name,
-            SubstitutesOptions {
-                next: options.next.clone(),
-                kinds: chord_kinds,
-                minor,
-            },
-        )
-        .into_iter()
-        .map(|s| KeySubstitute {
-            chords: s.chords,
-            kind: KeySubstituteKind::Chord(s.kind),
-        })
-        .collect()
-    };
+    // the chord's own kinds among those asked for
+    let chord_kinds: Option<Vec<SubstituteKind>> = kinds.map(|kinds| {
+        kinds
+            .iter()
+            .filter_map(|k| match k {
+                KeySubstituteKind::Chord(kind) => Some(*kind),
+                _ => None,
+            })
+            .collect()
+    });
+    let mut result: Vec<KeySubstitute> = chord_substitutes(
+        chord_name,
+        SubstitutesOptions {
+            next: options.next.clone(),
+            kinds: chord_kinds,
+            minor,
+        },
+    )
+    .into_iter()
+    .map(|s| KeySubstitute {
+        chords: s.chords,
+        kind: KeySubstituteKind::Chord(s.kind),
+    })
+    .collect();
 
     // diatonic: the key's chords with the same function, triads for a triad
     if wants(KeySubstituteKind::Diatonic) {
