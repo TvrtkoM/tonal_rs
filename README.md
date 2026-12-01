@@ -55,7 +55,7 @@ Functionality is grouped into modules that mirror the tonal packages:
 - `note`, `interval`, `pitch_distance` — note/interval properties and arithmetic
 - `chord`, `chord_type`, `chord_detect` — build, describe and detect chords
 - `scale`, `scale_type`, `mode` — scales and the diatonic modes
-- `key` — major and minor keys and their chords
+- `key` — major and minor keys, their chords, and chord analysis in a key
 - `pcset` — pitch-class sets and set-theory operations
 - `roman_numeral`, `progression` — roman numeral analysis and chord progressions
 - `voicing`, `voicing_dictionary`, `voice_leading` — chord voicings

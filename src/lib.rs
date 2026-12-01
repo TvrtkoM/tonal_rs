@@ -16,7 +16,7 @@
 //! - [`interval`] — create and manipulate intervals.
 //! - [`chord`], [`chord_type`], [`chord_detect`] — build, describe and detect chords.
 //! - [`scale`], [`scale_type`] — build and query scales.
-//! - [`key`] — major and minor key signatures and their chords.
+//! - [`key`] — major and minor keys, their chords, and chord analysis in a key.
 //! - [`mode`] — the seven diatonic modes.
 //! - [`midi`], [`pitch_distance`] — MIDI conversions and note/interval arithmetic.
 //! - [`pcset`] — pitch-class sets and set-theory operations.

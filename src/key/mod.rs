@@ -5,13 +5,29 @@
 //! functions, secondary dominants and more. Minor keys carry the natural,
 //! harmonic and melodic forms. [`major_tonic_from_key_signature`] resolves a
 //! key signature to its tonic.
+//!
+//! A key is also named, as in `"C major"`, `"A minor"` or `"C"` (major), to
+//! analyse a chord in it ([`analyze_chord`]), list the chords it borrows from
+//! its parallel scales ([`borrowed_chords`]), find the substitutes of a chord
+//! in it ([`substitutes`]) or the chords it shares with another key
+//! ([`pivot_chords`]).
+
+mod analyze;
+mod pivot;
+mod substitutes;
 
 use std::borrow::Cow;
 
+pub use self::analyze::{
+    AnalyzeChordOptions, ChordReading, ChordSource, HarmonicFunction, Resolution,
+};
+pub use self::pivot::{PivotChord, PivotChordsOptions};
+pub use self::substitutes::{
+    BorrowedChord, KeySubstitute, KeySubstituteKind, KeySubstitutesOptions,
+};
 use crate::note::{transpose, transpose_fifths};
 use crate::pitch::Named;
 use crate::pitch_note::{IntoNote, acc_to_alt, alt_to_acc};
-use crate::regexes;
 use crate::roman_numeral::IntoRomanNumeral;
 
 /// The harmonic content of one key scale: its notes, chords and related
@@ -543,7 +559,8 @@ pub fn minor_key_chords(tonic: &str) -> Vec<KeyChord> {
 }
 
 /// Conversion of a key signature into a major tonic, implemented for an
-/// accidental string (`"###"`, `"bb"`) and a fifths count (`i32`).
+/// accidental string (`"###"`, `"bb"`, or `""` for none) and a fifths count
+/// (`i32`).
 pub trait IntoMajorTonic {
     /// The major tonic for this key signature.
     fn into_major_tonic(self) -> Option<String>;
@@ -551,7 +568,8 @@ pub trait IntoMajorTonic {
 
 impl IntoMajorTonic for &str {
     fn into_major_tonic(self) -> Option<String> {
-        if regexes::ACCIDENTAL.is_match(self) {
+        // all flats or all sharps, or none
+        if self.chars().all(|c| c == 'b') || self.chars().all(|c| c == '#') {
             Some(transpose_fifths("C", acc_to_alt(self)))
         } else {
             None
@@ -565,18 +583,212 @@ impl IntoMajorTonic for i32 {
     }
 }
 
-/// Get the major tonic corresponding to a key signature.
+/// Get the major tonic corresponding to a key signature: a string of flats
+/// or sharps (`""` is C), or a number of fifths (positive for sharps,
+/// negative for flats).
 ///
-/// Returns `None` for an invalid key signature.
+/// Returns `None` for an invalid key signature, such as one with mixed
+/// accidentals.
 ///
 /// ```rust
 /// use tonal_rs::key;
 /// assert_eq!(key::major_tonic_from_key_signature("###").as_deref(), Some("A"));
 /// assert_eq!(key::major_tonic_from_key_signature(-1).as_deref(), Some("F"));
+/// assert_eq!(key::major_tonic_from_key_signature("").as_deref(), Some("C"));
 /// assert_eq!(key::major_tonic_from_key_signature("other"), None);
+/// assert_eq!(key::major_tonic_from_key_signature("b#"), None);
 /// ```
 pub fn major_tonic_from_key_signature<T: IntoMajorTonic>(sig: T) -> Option<String> {
     sig.into_major_tonic()
+}
+
+/// Analyse a chord in a key: every reading of what the chord does there,
+/// ranked, the first being the default.
+///
+/// Each [`ChordReading`] has its numeral as the books write it (`"V7/ii"`,
+/// `"subV7/I"`, `"ii7/V"`, `"bVIImaj7"`), the chord's plain numeral on the
+/// tonic (`degree`), its [`ChordSource`], its harmonic function, the scale it
+/// comes from, the numeral it leads to (`target`), whether the next chord
+/// goes there (`resolution`) and a chord scale chosen by function. A valid
+/// chord always has at least one reading.
+///
+/// The key is `"C major"`, `"A minor"` or a tonic alone (`"C"`, major). A
+/// minor key has the chords of its natural, harmonic and melodic forms. A
+/// slash chord is read without its bass. The readings, by source:
+///
+/// - [`Diatonic`](ChordSource::Diatonic): every note in a scale of the key,
+///   root on a degree.
+/// - [`SecondaryDominant`](ChordSource::SecondaryDominant): a dominant or
+///   major triad a 5th above a degree whose chord is major or minor, not the
+///   tonic (`"A7"` in C is `"V7/ii"`).
+/// - [`TritoneSubstitute`](ChordSource::TritoneSubstitute): a dominant a half
+///   step above one of those degrees or the tonic (`"Db7"` in C is
+///   `"subV7/I"`); chord scale lydian dominant.
+/// - [`RelatedTwo`](ChordSource::RelatedTwo): an m7 or m7b5 a 5th above a
+///   next chord that is a secondary dominant (`"Am7"` before `"D7"` in C is
+///   `"ii7/V"`).
+/// - [`Borrowed`](ChordSource::Borrowed): in the parallel key (major or the
+///   minor forms), or in a parallel mode when nothing else reads the chord
+///   (`"Fm7"` in C is `"iv7"`).
+/// - [`Backdoor`](ChordSource::Backdoor): a dominant a whole step below the
+///   tonic, before the tonic.
+/// - [`PassingDiminished`](ChordSource::PassingDiminished): a dim7 a half
+///   step below a next chord on a degree (`"C#o7"` before `"Dm7"` is
+///   `"viio7/ii"`), or between two chords a whole step apart going down
+///   (`"Em7 Ebo7 Dm7"`).
+/// - [`CommonToneDiminished`](ChordSource::CommonToneDiminished): a dim7 on
+///   the root of the chord before or after.
+/// - [`Chromatic`](ChordSource::Chromatic): when nothing else matches.
+///
+/// Ranking: readings the neighbours confirm first (the next chord on the
+/// target, a related ii, a backdoor or diminished chord, a secondary dominant
+/// after its related ii), then by source: diatonic, secondary dominant,
+/// related ii, borrowed, tritone substitute, backdoor, passing diminished,
+/// common-tone diminished, chromatic. The vi of a major key before the V is
+/// `SD` instead of `T`.
+///
+/// Returns `[]` for an invalid key or chord. An invalid neighbour is ignored.
+///
+/// ```rust
+/// use tonal_rs::key::{self, AnalyzeChordOptions, ChordSource};
+/// let next = |chord: &str| AnalyzeChordOptions { next: Some(chord.into()), ..Default::default() };
+/// assert_eq!(key::analyze_chord("C major", "A7", next("Dm7"))[0].numeral, "V7/ii");
+/// let sources: Vec<ChordSource> = key::analyze_chord("C major", "Bb7", next("C"))
+///     .into_iter()
+///     .map(|r| r.source)
+///     .collect();
+/// assert_eq!(
+///     sources,
+///     [ChordSource::Backdoor, ChordSource::Borrowed, ChordSource::TritoneSubstitute]
+/// );
+/// // the related ii of the D7 after it, then its diatonic reading
+/// let am7 = key::analyze_chord("C major", "Am7", next("D7"));
+/// assert_eq!(am7[0].source, ChordSource::RelatedTwo);
+/// assert_eq!(am7[0].target, "V");
+/// assert_eq!(am7[1].source, ChordSource::Diatonic);
+/// assert_eq!(key::analyze_chord("A minor", "E7", Default::default())[0].scale, "A harmonic minor");
+/// ```
+pub fn analyze_chord(key: &str, chord: &str, options: AnalyzeChordOptions) -> Vec<ChordReading> {
+    analyze::key_forms(key).map_or(vec![], |forms| analyze::analyze(&forms, chord, &options))
+}
+
+/// Get the chords a key borrows from its parallel scales (modal
+/// interchange), as Pease lists them, with their numeral, the scale they
+/// come from and the numerals of the key's chords they replace.
+///
+/// In a major key (C):
+///
+/// - from C minor: `Dm7b5` (ii7b5) for ii7; `Ebmaj7` (bIIImaj7) for IV or
+///   V7; `Fm7` and `Fm6` (iv7, iv6) for IV; `Gm7` (v7) for V7; `Abmaj7`
+///   (bVImaj7) and `Bb7` (bVII7) for iv;
+/// - from C phrygian: `Dbmaj7` (bIImaj7) for iv;
+/// - from C mixolydian: `Bbmaj7` (bVIImaj7) for IV;
+/// - from C lydian: `Cmaj7#11` (Imaj7#11), a tonic alias.
+///
+/// In a minor key, from the parallel major (Jazzology, and Pease's Ionian
+/// into Dorian): Imaj7 for i (the Picardy 3rd, the most common), iim7 for
+/// ii7b5, and IVmaj7 for IV7.
+///
+/// The key is `"C major"` (or `"C"`) or `"A minor"`. Returns `[]` for an
+/// invalid key.
+///
+/// ```rust
+/// use tonal_rs::key;
+/// let chords: Vec<String> = key::borrowed_chords("C major").into_iter().map(|b| b.chord).collect();
+/// assert_eq!(
+///     chords,
+///     ["Dm7b5", "Ebmaj7", "Fm7", "Fm6", "Gm7", "Abmaj7", "Bb7", "Dbmaj7", "Bbmaj7", "Cmaj7#11"]
+/// );
+/// let minor: Vec<String> = key::borrowed_chords("A minor").into_iter().map(|b| b.chord).collect();
+/// assert_eq!(minor, ["Amaj7", "Bm7", "Dmaj7"]);
+/// assert!(key::borrowed_chords("C dorian").is_empty());
+/// ```
+pub fn borrowed_chords(key: &str) -> Vec<BorrowedChord> {
+    substitutes::borrowed_chords_of(key)
+}
+
+/// Get the substitutes of a chord in a key: [`chord::substitutes`], then the
+/// key's own, each with its [`KeySubstituteKind`]:
+///
+/// - [`Diatonic`](KeySubstituteKind::Diatonic): the key's chords with the
+///   same harmonic function (`chords_harmonic_function`), triads for a triad
+///   and 7th chords otherwise: `Em7` and `Am7` for `Cmaj7` in C, `Dm7` for
+///   `Fmaj7`, `Bm7b5` for `G7`. Only for a chord of the key: its root a
+///   degree and its notes in the scale (the natural minor's, in a minor key);
+/// - [`Borrowed`](KeySubstituteKind::Borrowed): the chords of
+///   [`borrowed_chords`] that replace the chord's numeral (by root, 3rd, and
+///   a dominant for `V7`).
+///
+/// The related ii of a dominant is an m7b5 when its target (a 4th up) is a
+/// minor chord of the key, unless `minor` says otherwise: `Bm7b5` for `E7` in
+/// C. `kinds` keeps only those kinds. Returns `[]` for an invalid key or a
+/// chord without root.
+///
+/// [`chord::substitutes`]: crate::chord::substitutes
+///
+/// ```rust
+/// use tonal_rs::chord::SubstituteKind;
+/// use tonal_rs::key::{self, KeySubstitutesOptions};
+/// let fmaj7: Vec<String> = key::substitutes("C major", "Fmaj7", Default::default())
+///     .into_iter()
+///     .map(|s| format!("{}: {}", s.kind, s.chords.join(" ")))
+///     .collect();
+/// assert_eq!(fmaj7, [
+///     "contained: Am",
+///     "diatonic: Dm7",
+///     "borrowed: Ebmaj7",
+///     "borrowed: Fm7",
+///     "borrowed: Fm6",
+///     "borrowed: Bbmaj7",
+/// ]);
+/// let options = KeySubstitutesOptions {
+///     kinds: Some(vec![SubstituteKind::RelatedTwo.into()]),
+///     ..Default::default()
+/// };
+/// assert_eq!(key::substitutes("C major", "E7", options)[0].chords, ["Bm7b5", "E7"]);
+/// ```
+pub fn substitutes(key: &str, chord: &str, options: KeySubstitutesOptions) -> Vec<KeySubstitute> {
+    substitutes::key_substitutes(key, chord, options)
+}
+
+/// Get the chords two keys share (pivot chords, to modulate from one to the
+/// other), with the numeral of each in both keys (as [`analyze_chord`]
+/// writes it).
+///
+/// Triads by default, 7th chords with `sevenths`. A minor key has the chords
+/// of its natural, harmonic and melodic forms. Chords match by root and type,
+/// whatever their spelling, and are spelled as in the second key, in the
+/// order of the first key's chords.
+///
+/// With `chromatic`, then the chords of one key that have a functional
+/// reading in the other: the first reading of [`analyze_chord`] that isn't
+/// [`Chromatic`](ChordSource::Chromatic) or borrowed from a mode (borrowed
+/// from the parallel major or minor counts). `D7` is `V7/V` in C and `V7` in
+/// G. The chords of the first key come first, then the second's.
+/// `from_source` and `to_source` say where each reading comes from.
+///
+/// The keys are `"C major"` (or `"C"`) or `"A minor"`. Returns `[]` for an
+/// invalid key.
+///
+/// ```rust
+/// use tonal_rs::key::{self, PivotChordsOptions};
+/// let show = |options: PivotChordsOptions| -> Vec<String> {
+///     key::pivot_chords("C major", "G major", options)
+///         .into_iter()
+///         .map(|p| format!("{}: {} {}", p.chord, p.from, p.to))
+///         .collect()
+/// };
+/// let chords: Vec<String> = key::pivot_chords("C major", "G major", Default::default())
+///     .into_iter()
+///     .map(|p| p.chord)
+///     .collect();
+/// assert_eq!(chords, ["C", "Em", "G", "Am"]);
+/// assert_eq!(show(Default::default())[0], "C: I IV");
+/// let chromatic = PivotChordsOptions { chromatic: true, ..Default::default() };
+/// assert_eq!(show(chromatic)[6], "D: V/V V");
+/// ```
+pub fn pivot_chords(from: &str, to: &str, options: PivotChordsOptions) -> Vec<PivotChord> {
+    pivot::pivot_chords_of(from, to, options)
 }
 
 #[cfg(test)]
@@ -594,16 +806,35 @@ mod tests {
         assert_eq!(major_tonic_from_key_signature("b"), Some("F".to_string()));
         assert_eq!(major_tonic_from_key_signature("bb"), Some("Bb".to_string()));
         assert_eq!(major_tonic_from_key_signature("other"), None);
+        assert_eq!(major_tonic_from_key_signature(""), Some("C".to_string()));
+        assert_eq!(major_tonic_from_key_signature(0), Some("C".to_string()));
     }
 
     #[test]
     fn test_key_signature_must_be_all_flats_or_all_sharps() {
-        for valid in ["b", "bbb", "#", "####"] {
+        for valid in ["", "b", "bbb", "#", "####"] {
             assert!(major_tonic_from_key_signature(valid).is_some(), "{valid}");
         }
-        for invalid in ["b#", "#b", "#b#", "b3", "3b", "#x", " #", "#\n", "", "x"] {
+        for invalid in [
+            "b#", "#b", "#b#", "b3", "3b", "#x", " #", "#\n", "x", "F#", "Bb", "bb#", "bx", "x#",
+        ] {
             assert_eq!(major_tonic_from_key_signature(invalid), None, "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn test_key_signature_reads_back_major_key_signature() {
+        let tonics = [
+            "Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#",
+        ];
+        let read: Vec<String> = tonics
+            .iter()
+            .map(|t| {
+                let sig = major_key(t).unwrap().key_signature;
+                major_tonic_from_key_signature(sig.as_str()).unwrap()
+            })
+            .collect();
+        assert_eq!(read, tonics);
     }
 
     #[test]
@@ -685,6 +916,31 @@ mod tests {
     }
 
     #[test]
+    fn test_minor_key_chords_stack_thirds() {
+        // but the melodic tonic is m6
+        for letter in ["C", "D", "E", "F", "G", "A", "B"] {
+            for acc in ["b", "", "#"] {
+                let tonic = format!("{letter}{acc}");
+                let key = minor_key(&tonic).unwrap();
+                for (form, scale) in [(0, &key.natural), (1, &key.harmonic), (2, &key.melodic)] {
+                    for (i, name) in scale.chords.iter().enumerate() {
+                        if form == 2 && i == 0 {
+                            assert_eq!(*name, format!("{tonic}m6"));
+                            continue;
+                        }
+                        let stacked: Vec<&str> = [0, 2, 4, 6]
+                            .iter()
+                            .map(|step| scale.scale[(i + step) % 7].as_str())
+                            .collect();
+                        let notes = crate::chord::get(name.as_str()).unwrap().notes;
+                        assert_eq!(notes, stacked, "{name}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_octaves_are_discarded() {
         assert_eq!(
             major_key("b4").unwrap().scale.scale.join(" "),
@@ -709,15 +965,21 @@ mod tests {
         let major = major_key("C").unwrap();
         let minor = minor_key("C").unwrap();
 
-        let groups: [&[String]; 7] = [
-            &major.scale.chords,
-            &major.scale.secondary_dominants,
-            &major.scale.substitute_dominant_supertonics,
-            &major.scale.substitute_dominants,
-            &minor.natural.chords,
-            &minor.harmonic.chords,
-            &minor.melodic.chords,
-        ];
+        let mut groups: Vec<&[String]> = vec![];
+        for scale in [
+            &major.scale,
+            &minor.natural,
+            &minor.harmonic,
+            &minor.melodic,
+        ] {
+            groups.extend([
+                &scale.chords[..],
+                &scale.secondary_dominants,
+                &scale.secondary_dominant_supertonics,
+                &scale.substitute_dominants,
+                &scale.substitute_dominant_supertonics,
+            ]);
+        }
 
         for group in groups {
             for name in group {
@@ -821,5 +1083,126 @@ mod tests {
     #[test]
     fn test_empty_minor_key() {
         assert!(minor_key("nothing").is_none());
+    }
+
+    // Every key from 7 flats to 7 sharps, major and the three minor scales,
+    // each with its name
+    fn all_key_scales() -> Vec<(String, KeyScale)> {
+        (-7..=7)
+            .flat_map(|sig| {
+                let major = major_key(&major_tonic_from_key_signature(sig).unwrap()).unwrap();
+                let minor = minor_key(&major.minor_relative).unwrap();
+                [
+                    (format!("{} major", major.tonic), major.scale),
+                    (format!("{} minor", minor.tonic), minor.natural),
+                    (format!("{} harmonic minor", minor.tonic), minor.harmonic),
+                    (format!("{} melodic minor", minor.tonic), minor.melodic),
+                ]
+            })
+            .collect()
+    }
+
+    // The harmonic minor IV chord scale, lydian diminished, has a major 7th
+    // the key doesn't have
+    fn is_harmonic_four(name: &str, degree: usize) -> bool {
+        name.ends_with(" harmonic minor") && degree == 3
+    }
+
+    #[test]
+    fn test_every_chord_scale_has_only_the_notes_of_its_key() {
+        // compared as pitch classes: some scales are spelled their own way
+        // (G altered is G Ab A# B C# Eb F, the key has Bb Cb Db)
+        let chromas = |notes: &[String]| -> Vec<i32> {
+            let mut c: Vec<i32> = notes
+                .iter()
+                .map(|n| crate::note::chroma(n.as_str()).unwrap())
+                .collect();
+            c.sort_unstable();
+            c
+        };
+        for (key, scale) in all_key_scales() {
+            for (i, name) in scale.chord_scales.iter().enumerate() {
+                if is_harmonic_four(&key, i) {
+                    continue;
+                }
+                let notes = crate::scale::get(name.as_str()).unwrap().notes;
+                assert_eq!(chromas(&notes), chromas(&scale.scale), "{name}");
+                assert_eq!(notes[0], scale.scale[i], "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_chord_scale_in_a_key_agrees_with_the_key_chord_scales() {
+        use crate::chord::{ChordScaleOptions, chord_scale};
+        let mut keys = vec![];
+        for tonic in ["C", "F", "Bb", "Db", "E", "F#"] {
+            let major = major_key(tonic).unwrap();
+            let minor = minor_key(&major.minor_relative).unwrap();
+            keys.extend([
+                (format!("{tonic} major"), major.scale),
+                (format!("{} minor", minor.tonic), minor.natural),
+                (format!("{} harmonic minor", minor.tonic), minor.harmonic),
+                (format!("{} melodic minor", minor.tonic), minor.melodic),
+            ]);
+        }
+        for (key, scale) in keys {
+            let in_key = || ChordScaleOptions {
+                key: Some(key.clone()),
+                ..Default::default()
+            };
+            for i in 0..7 {
+                if is_harmonic_four(&key, i) {
+                    continue;
+                }
+                let expected = crate::scale::get(scale.chord_scales[i].as_str())
+                    .unwrap()
+                    .name;
+                let seventh = &scale.chords[i];
+                assert_eq!(
+                    chord_scale(seventh, in_key()),
+                    expected,
+                    "{seventh} in {key}"
+                );
+                let triad = &scale.triads[i];
+                assert_eq!(chord_scale(triad, in_key()), expected, "{triad} in {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_secondary_dominants_are_the_chord_substitutes() {
+        use crate::chord::{SubstituteKind, SubstitutesOptions};
+        // The V7 a chord resolves to by the substitutes catalogue
+        let dominant_of = |chord: &str| {
+            let options = SubstitutesOptions {
+                next: Some(chord.into()),
+                kinds: vec![SubstituteKind::SecondaryDominant],
+                ..Default::default()
+            };
+            crate::chord::substitutes("C", options)
+                .first()
+                .map_or("G7".to_string(), |s| s.chords[1].clone())
+        };
+        let tonics = [
+            "C", "G", "D", "A", "E", "B", "F#", "C#", "F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb",
+        ];
+        for tonic in tonics {
+            let major = major_key(tonic).unwrap();
+            let minor = minor_key(tonic).unwrap();
+            for scale in [
+                &major.scale,
+                &minor.natural,
+                &minor.harmonic,
+                &minor.melodic,
+            ] {
+                for (i, chord) in scale.chords.iter().enumerate() {
+                    let dominant = &scale.secondary_dominants[i];
+                    if !dominant.is_empty() {
+                        assert_eq!(dominant_of(chord), *dominant, "{chord} in {tonic}");
+                    }
+                }
+            }
+        }
     }
 }
