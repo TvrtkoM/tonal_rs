@@ -142,6 +142,44 @@ the next major version.
   5-tuple.
 - `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
 
+## [1.5.0] - 2026-12-01
+
+### Added
+
+- `scale::chords` with `scale::ScaleChordsOptions` (`size`, `step`, `all`, `types`, `order`),
+  `scale::ScaleChordOrder` (`Common`, `Dictionary`) and `scale::ScaleChord`: the chord stacked on
+  each degree of a scale (`C major` is `C Dm Em F G Am Bdim`, with `size: Some(4)`
+  `Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Bm7b5`), or with `all` every chord type whose notes are in the
+  scale, by degree and the common chords first (`B minor` with `M m 7 m7 maj7` is
+  `Bm Bm7 D Dmaj7 Em Em7 F#m F#m7 G Gmaj7 A A7`).
+- `scale::scale_chords`: the chord types whose notes fit in a scale, by their first symbol
+  (`pentatonic` is `5 M 6 sus2 Madd9`).
+- `scale::outside` and `scale::outside_notes`: the notes of a chord that are not in a scale,
+  for names or lists of notes (`outside("C major", "Bb7")` is `Bb Ab`).
+- `scale::transpose_by_steps`: a scale note moved by scale steps, spelled as in the scale
+  (`transpose_by_steps("C major", "E4", 2)` is `G4`, `B#3` is the `C4` of C major).
+- `scale::nearest`: the scale note closest to a note, ties going up
+  (`nearest("C major", "F#4")` is `G4`).
+- `scale::altered_degrees` and `scale::altered_steps`: `scale::degrees` and `scale::steps` for
+  degrees written with accidentals after the number (`altered_degrees("C major")("7b")` is
+  `Bb`, `altered_degrees("A major")("7b")` is `G`).
+- `scale::approaches` and `scale::ApproachNotes`: the notes that lead to a target note (the
+  half steps below and above, the scale notes below and above, the fifth below and above, and
+  the enclosures and double approaches made of them): `approaches("G mixolydian", "G2")` has
+  `F#2` below and the enclosure `A2 F#2`.
+- `scale::rank`, `scale::RankOptions` (`chords`, `types`, `limit`) and `scale::RankedScale`:
+  the scales that fit a set of notes and chords, best first (`F G A Bb C D E` gives `F major`
+  then `D minor`; the chords `Am Dm E7` give `A harmonic minor`).
+- `Scale::family` and `Scale::degree`, from the scale type (`D dorian` is degree 2 of the
+  `major` family).
+- `scale::get` and the functions that take a scale name read a tonic written with `x`:
+  `Cx major` is `C## major` and `Fx4 minor` is `F##4 minor` (were `None`).
+
+### Changed
+
+- The fields of `scale::ScaleDetectOptions` (`tonic`, `exact_match`) are public, so
+  `scale::detect` can be called with options from outside the crate (they were private).
+
 ## [1.4.0] - 2026-11-30
 
 ### Added
