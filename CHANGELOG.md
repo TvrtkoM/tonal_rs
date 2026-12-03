@@ -181,6 +181,26 @@ the next major version.
   5-tuple.
 - `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
 
+## [1.7.0] - 2026-12-03
+
+### Added
+
+- `rhythm_pattern::from_durations` and `rhythm_pattern::from_onsets` build a pattern from
+  durations (`from_durations(&[3, 3, 2])` is `[1, 0, 0, 1, 0, 0, 1, 0]`) or from onset
+  positions counted from 0 (`from_onsets(&[0, 3, 6], Some(8))`; the length defaults to the last
+  position + 1). `rhythm_pattern::to_onsets` and `rhythm_pattern::to_durations` read a pattern
+  back; the durations treat it as a loop.
+- Toussaint's rhythm measures in `rhythm_pattern`: `complement`, `necklace`, `interval_vector`,
+  `is_maximally_even`, `evenness`, `is_deep`, `has_oddity`, `oddity` and `offbeatness`, and
+  `distance` with `rhythm_pattern::RhythmDistanceMetric` (`Hamming`, the default, or `Swap`).
+  A pattern with a value other than 0 and 1 gives the empty value: `[]`, `None` or `false`.
+- `time_signature::get` reads the symbols `"C"` and `"c"` as `4/4`, and `"C|"` and `"¢"` as `2/2`.
+
+### Deprecated
+
+- `rhythm_pattern::onsets`: its numbers are gaps, not onsets. Use `rhythm_pattern::from_durations`
+  with each number + 1 (`onsets(&[1, 2])` is `from_durations(&[2, 3])`).
+
 ## [1.6.1] - 2026-12-01
 
 ### Changed
