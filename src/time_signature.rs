@@ -134,6 +134,9 @@ impl FromStr for TimeSignature {
 /// assert_eq!(ts.parts().lower, 4);
 /// assert_eq!(time_signature::get((6, 8)).unwrap().parts().kind, TimeSignatureType::Compound);
 /// assert!(time_signature::get("x").is_none());
+/// // common time and cut time
+/// assert_eq!(time_signature::get("C").unwrap().parts().name, "4/4");
+/// assert_eq!(time_signature::get("C|").unwrap().parts().name, "2/2");
 /// ```
 pub fn get<T: IntoTimeSignature>(literal: T) -> Option<TimeSignature> {
     literal.into_time_signature()
@@ -178,6 +181,11 @@ fn parse_from_str_tuple(literal: (&str, &str)) -> Option<ParsedTimeSignature> {
 }
 
 fn parse_from_str(literal: &str) -> Option<ParsedTimeSignature> {
+    let literal = match literal {
+        "C" | "c" => "4/4",
+        "C|" | "¢" => "2/2",
+        other => other,
+    };
     match regexes::TIME_SIGNATURE.captures(literal) {
         Some(c) => parse_from_str_tuple((c[1].as_ref(), c[2].as_ref())),
         _ => None,
@@ -292,6 +300,37 @@ mod tests {
     #[test]
     fn test_get_invalid() {
         assert!(get("0/0").is_none());
+    }
+
+    #[test]
+    fn test_symbols() {
+        assert_eq!(get("C").unwrap().name, "4/4");
+        assert_eq!(get("c").unwrap().name, "4/4");
+        assert_eq!(get("C|").unwrap().name, "2/2");
+        assert_eq!(get("¢").unwrap().name, "2/2");
+        let c = get("C").unwrap();
+        assert_eq!(
+            (c.upper, c.lower, c.kind),
+            (4, 4, TimeSignatureType::Simple)
+        );
+        assert_eq!(get("C|").unwrap().kind, TimeSignatureType::Simple);
+        assert!("C".parse::<ParsedTimeSignature>().is_ok());
+        assert!(TimeSignature::try_from("¢").is_ok());
+        for input in [
+            "",
+            "x",
+            "4",
+            "/",
+            "abc",
+            "constructor",
+            "CC",
+            "C/",
+            "C |",
+            "c|",
+            " C",
+        ] {
+            assert!(get(input).is_none(), "{input:?}");
+        }
     }
 
     #[test]
