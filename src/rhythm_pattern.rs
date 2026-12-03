@@ -265,13 +265,15 @@ pub fn rotate(pattern: &[u8], rotations: i32) -> RhythmPattern {
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// assert_eq!(rhythm_pattern::euclid(8, 3), [1, 0, 0, 1, 0, 0, 1, 0]);
+/// // no beats, only rests
+/// assert_eq!(rhythm_pattern::euclid(4, 0), [0, 0, 0, 0]);
 /// ```
 pub fn euclid(steps: usize, beats: usize) -> RhythmPattern {
     let mut pattern = RhythmPattern::new();
     let mut d: i64 = -1;
     for i in 0..steps {
         let v = ((i as f64) * (beats as f64 / steps as f64)).floor() as i64;
-        pattern.push(if v != d { 1 } else { 0 });
+        pattern.push(if beats > 0 && v != d { 1 } else { 0 });
         d = v;
     }
     pattern
@@ -697,6 +699,12 @@ mod tests {
         assert!(euclid(0, 0).is_empty());
     }
 
+    #[test]
+    fn test_euclid_without_beats() {
+        assert_eq!(euclid(4, 0), [0, 0, 0, 0]);
+        assert_eq!(euclid(8, 0), [0; 8]);
+    }
+
     // The six timelines of Toussaint's book, as durations in a loop of 16 steps
     const TIMELINES: [(&str, [u32; 5]); 6] = [
         ("shiko", [4, 2, 4, 2, 4]),
@@ -778,12 +786,12 @@ mod tests {
             assert_eq!(from_onsets(&onsets, Some(p.len())), p);
         }
         for n in 1..=12 {
-            for k in 1..=n {
+            for k in 0..=n {
                 let p = rotate(&euclid(n, k), k as i32);
                 let onsets: Vec<u32> = to_onsets(&p).iter().map(|o| *o as u32).collect();
                 assert_eq!(from_onsets(&onsets, Some(n)), p);
                 let total: usize = to_durations(&p).iter().sum();
-                assert_eq!(total, n);
+                assert_eq!(total, if k > 0 { n } else { 0 });
             }
         }
     }

@@ -174,6 +174,13 @@ the next major version.
   does, in lowercase with the chord type without its leading `m`: `ii7`, `ii9`, `ii7b5`, `iMaj7`,
   `iii`, `iv7`, `iv6`, `v7` (were `iim7`, `iim9`, `iih`, `imM7`, `iiim`, `ivm7`, `ivm6`, `vm7`).
   `pivot_chords("C", "G", ..)` is `C: I IV`, `Em: iii vi`, `G: V I`, `Am: vi ii`.
+- **Breaking** `rhythm_pattern::euclid(steps, 0)` is all rests: `euclid(4, 0)` is `[0, 0, 0, 0]`
+  (was `[1, 0, 0, 0]`).
+- **Breaking** A time signature with a lower number that is a power of two of at least 8 and an
+  upper number divisible by 3 is compound: `time_signature::get("6/16")`, `"9/16"`, `"12/16"` and
+  `"6/32"` are `Compound` (were `Irregular`). Only a lower number of 8 was compound.
+- **Breaking** An additive part of 0 is invalid: `time_signature::get("3+0/8")`, `"0+3/8"` and
+  `get(("3+0", "8"))` are `None` (were `Compound`).
 
 ### Deprecated
 

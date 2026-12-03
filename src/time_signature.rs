@@ -14,7 +14,8 @@ use crate::{error::TonalParseError, pitch::Named, regexes};
 pub enum TimeSignatureType {
     /// Simple meter (e.g. 4/4, 3/4).
     Simple,
-    /// Compound meter (upper divisible by 3 above 3, e.g. 6/8, 9/8).
+    /// Compound meter (lower a power of two of at least 8, upper divisible by 3,
+    /// e.g. 6/8, 9/8, 6/16).
     Compound,
     /// Irregular / additive meter (e.g. 3+2/8).
     Irregular,
@@ -256,13 +257,17 @@ fn build(pts: &ParsedTimeSignature) -> Option<TimeSignature> {
         ),
     };
 
-    if upper == 0 || lower == 0 {
+    let parts_valid = match pts {
+        ParsedTimeSignature::Simple(u, _) => *u > 0,
+        ParsedTimeSignature::Additive(u, _) => u.iter().all(|p| *p > 0),
+    };
+    if !parts_valid || lower == 0 {
         return None;
     }
 
     let kind = if lower == 4 || lower == 2 {
         TimeSignatureType::Simple
-    } else if lower == 8 && upper % 3 == 0 {
+    } else if lower >= 8 && lower.is_power_of_two() && upper % 3 == 0 {
         TimeSignatureType::Compound
     } else if lower.is_power_of_two() {
         TimeSignatureType::Irregular
@@ -347,6 +352,52 @@ mod tests {
         assert_eq!(kind("6/8"), TimeSignatureType::Compound);
         assert_eq!(kind("9/8"), TimeSignatureType::Compound);
         assert_eq!(kind("12/8"), TimeSignatureType::Compound);
+        assert_eq!(kind("6/16"), TimeSignatureType::Compound);
+        assert_eq!(kind("9/16"), TimeSignatureType::Compound);
+        assert_eq!(kind("12/16"), TimeSignatureType::Compound);
+        assert_eq!(kind("6/32"), TimeSignatureType::Compound);
+        assert_eq!(kind("3+3/16"), TimeSignatureType::Compound);
+        // not compound: the upper isn't a multiple of 3, or the lower isn't a
+        // power of two
+        assert_eq!(kind("5/16"), TimeSignatureType::Irregular);
+        assert_eq!(kind("6/12"), TimeSignatureType::Irrational);
+    }
+
+    #[test]
+    fn test_zero_parts_are_invalid() {
+        for input in ["3+0/8", "0+3/8", "0/8", "4/0", "0+0/4", "2+0+3/8"] {
+            assert!(get(input).is_none(), "{input:?}");
+        }
+        assert!(get((0, 4)).is_none());
+        assert!(get((4, 0)).is_none());
+        assert!(get(("3+0", "8")).is_none());
+        assert!(get(("0", "8")).is_none());
+        assert!(get(("0+3", "8")).is_none());
+        assert!(build(&ParsedTimeSignature::Additive(vec![3, 0], 8)).is_none());
+        assert!(build(&ParsedTimeSignature::Additive(vec![0, 3], 8)).is_none());
+        assert!(build(&ParsedTimeSignature::Simple(0, 8)).is_none());
+        assert!(build(&ParsedTimeSignature::Simple(3, 0)).is_none());
+        assert!(build(&ParsedTimeSignature::Additive(vec![3, 2], 8)).is_some());
+    }
+
+    #[test]
+    fn test_get_tuples() {
+        assert_eq!(get((3, 4)).unwrap().name, "3/4");
+        assert_eq!(get(("6", "8")).unwrap().name, "6/8");
+        assert_eq!(get((6, 16)).unwrap().kind, TimeSignatureType::Compound);
+        assert_eq!(
+            get(("3+3", "16")).unwrap().kind,
+            TimeSignatureType::Compound
+        );
+        for input in [
+            ("4", "x"),
+            ("x", "4"),
+            ("3.5", "4"),
+            ("3", "4.5"),
+            ("-3", "4"),
+        ] {
+            assert!(get(input).is_none(), "{input:?}");
+        }
     }
 
     #[test]
