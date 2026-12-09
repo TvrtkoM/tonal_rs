@@ -188,6 +188,27 @@ the next major version.
   5-tuple.
 - `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
 
+## [1.8.0] - 2026-12-09
+
+### Added
+
+- Voice-leading measures in `voice_leading`, after Tymoczko's *A Geometry of Music*:
+  `get` returns a `voice_leading::VoiceLeadingMapping` (`distance`, `moves`): the smallest voice
+  leading between two voicings, matching the voices from the bottom and doubling notes of the
+  smaller one (`get(&["C4", "E4", "G4"], &["B3", "D4", "G4"], ..)` has distance `3.0` and moves
+  `C4→B3`, `E4→D4`, `G4→G4`). `distance` returns only its size, and `pc_distance` the size
+  between pitch-class sets, each voice taking the shortest way around the octave
+  (`Dm7` to `G7` is `3.0`). An empty list or an invalid note gives `None`, as does a note
+  without octave for `get` and `distance`.
+- `voice_leading::VoiceLeadingMetric` (`L1`, the default sum of the moves; `L2`; `Linf`, the
+  largest move) in `voice_leading::VoiceLeadingOptions`.
+- `voice_leading::path` with `voice_leading::VoiceLeadingPathOptions` (`metric`, `previous`,
+  `max_leap`, `costs`), returning a `voice_leading::VoiceLeadingPath` (`voicings`, `cost`,
+  `steps`): the smoothest path through the candidate voicings of each chord, one voicing per
+  chord, found exactly with the Viterbi algorithm. `max_leap` skips candidates that need a
+  larger move of a voice, unless every candidate of the chord does.
+- `voice_leading::VoiceLeadingMove`, a `(from, to)` pair of note names.
+
 ## [1.7.0] - 2026-12-03
 
 ### Added
