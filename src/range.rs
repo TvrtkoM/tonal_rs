@@ -43,9 +43,9 @@ pub fn numeric<T: ToMidi>(notes: &[T]) -> Vec<i32> {
 ///
 /// ```rust
 /// use tonal_rs::range;
-/// assert_eq!(range::chromatic(&["C4", "E4"][..], None), ["C4", "Db4", "D4", "Eb4", "E4"]);
+/// assert_eq!(range::chromatic(&["C4", "E4"][..], Default::default()), ["C4", "Db4", "D4", "Eb4", "E4"]);
 /// ```
-pub fn chromatic<T: ToMidi>(notes: &[T], options: Option<ToNoteNameOptions>) -> Vec<String> {
+pub fn chromatic<T: ToMidi>(notes: &[T], options: ToNoteNameOptions) -> Vec<String> {
     numeric(notes)
         .into_iter()
         .map(|m| midi_to_note_name(m, options))
@@ -104,15 +104,15 @@ mod tests {
     #[test]
     fn test_chromatic_note_names() {
         assert_eq!(
-            chromatic(&["A3", "A4"][..], None),
+            chromatic(&["A3", "A4"][..], Default::default()),
             words("A3 Bb3 B3 C4 Db4 D4 Eb4 E4 F4 Gb4 G4 Ab4 A4")
         );
         assert_eq!(
-            chromatic(&["A4", "A3"][..], None),
+            chromatic(&["A4", "A3"][..], Default::default()),
             words("A4 Ab4 G4 Gb4 F4 E4 Eb4 D4 Db4 C4 B3 Bb3 A3")
         );
         assert_eq!(
-            chromatic(&words("C3 Eb3 A2")[..], None),
+            chromatic(&words("C3 Eb3 A2")[..], Default::default()),
             words("C3 Db3 D3 Eb3 D3 Db3 C3 B2 Bb2 A2")
         );
     }
@@ -122,20 +122,20 @@ mod tests {
         assert_eq!(
             chromatic(
                 &["C2", "C3"][..],
-                Some(ToNoteNameOptions {
-                    sharps: Some(true),
-                    pitch_class: None,
-                })
+                ToNoteNameOptions {
+                    sharps: true,
+                    ..Default::default()
+                }
             ),
             words("C2 C#2 D2 D#2 E2 F2 F#2 G2 G#2 A2 A#2 B2 C3")
         );
         assert_eq!(
             chromatic(
                 &["C2", "C3"][..],
-                Some(ToNoteNameOptions {
-                    sharps: Some(true),
-                    pitch_class: Some(true),
-                })
+                ToNoteNameOptions {
+                    sharps: true,
+                    pitch_class: true,
+                }
             ),
             words("C C# D D# E F F# G G# A A# B C")
         );

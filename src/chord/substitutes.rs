@@ -76,10 +76,10 @@ pub struct Substitute {
 /// Options of [`substitutes`].
 ///
 /// ```rust
-/// use tonal_rs::chord::{self, SubstituteKind, SubstitutesOptions};
+/// use tonal_rs::chord::{self, SubstituteKind, SubstitutesOptions, SupertonicQuality};
 /// let options = SubstitutesOptions {
 ///     kinds: Some(vec![SubstituteKind::RelatedTwo]),
-///     minor: Some(true),
+///     supertonic: SupertonicQuality::HalfDiminished,
 ///     ..Default::default()
 /// };
 /// assert_eq!(chord::substitutes("G7", options)[0].chords, ["Dm7b5", "G7"]);
@@ -91,9 +91,27 @@ pub struct SubstitutesOptions {
     /// Only these kinds, like `Some(vec![SubstituteKind::TritoneSubstitute])`.
     /// `None` (the default) means every kind; `Some(vec![])` means none.
     pub kinds: Option<Vec<SubstituteKind>>,
-    /// The related ii is an m7b5 (for a minor target); by default (`None`), on
-    /// a b9 dominant.
-    pub minor: Option<bool>,
+    /// The quality of the related ii. Default [`SupertonicQuality::Auto`].
+    pub supertonic: SupertonicQuality,
+}
+
+/// The quality of the related ii of a dominant, in [`SubstitutesOptions`].
+///
+/// ```rust
+/// use tonal_rs::chord::SupertonicQuality;
+/// assert_eq!(SupertonicQuality::default(), SupertonicQuality::Auto);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SupertonicQuality {
+    /// An m7b5 on a b9 dominant, an m7 otherwise. A key also makes it an
+    /// m7b5 when the dominant's target (a 4th up) is a minor chord of the
+    /// key.
+    #[default]
+    Auto,
+    /// Always an m7, for a major target.
+    Minor7,
+    /// Always an m7b5, for a minor target.
+    HalfDiminished,
 }
 
 /// A chord of [`containing`]: the chord and the note's degree in it.
@@ -210,20 +228,25 @@ pub(crate) fn secondary_dominant(chord: &str) -> String {
 }
 
 /// The related ii of a dominant chord: the m7 a perfect 5th above its root,
-/// which goes before it (`Dm7` before `G7`). It's an m7b5 with `minor` true,
-/// for a dominant that resolves to a minor chord; with `None`, it's an m7b5
-/// when the dominant has a b9.
+/// which goes before it (`Dm7` before `G7`). It's an m7b5 with
+/// [`HalfDiminished`](SupertonicQuality::HalfDiminished), for a dominant that
+/// resolves to a minor chord; with [`Auto`](SupertonicQuality::Auto), it's an
+/// m7b5 when the dominant has a b9.
 ///
 /// Returns `""` if the chord isn't a dominant (a major 3rd and a minor 7th) or
 /// has no root.
-pub(crate) fn related_two(chord: &str, minor: Option<bool>) -> String {
+pub(crate) fn related_two(chord: &str, supertonic: SupertonicQuality) -> String {
     let Some(c) = rooted(chord) else {
         return String::new();
     };
     if !is_dominant(chord) {
         return String::new();
     }
-    let minor = minor.unwrap_or_else(|| has(chord, &["b9"]));
+    let minor = match supertonic {
+        SupertonicQuality::Auto => has(chord, &["b9"]),
+        SupertonicQuality::Minor7 => false,
+        SupertonicQuality::HalfDiminished => true,
+    };
     let root = pitch_class(&transpose_note(c.tonic.as_str(), "5P"));
     format!("{root}{}", if minor { "m7b5" } else { "m7" })
 }
@@ -420,7 +443,7 @@ pub fn containing(note_name: &str, types: &[&str]) -> Vec<ContainingChord> {
 ///    `Bm7b5` and `Dm6` for `G9`;
 /// 4. [`RelatedTwo`](SubstituteKind::RelatedTwo): for a dominant, the m7 a
 ///    5th above its root, then the chord: `Dm7 G7`; an m7b5 on a b9 dominant,
-///    or with `minor: Some(true)`;
+///    or with `supertonic: SupertonicQuality::HalfDiminished`;
 /// 5. [`SecondaryDominant`](SubstituteKind::SecondaryDominant): with a target
 ///    as `next`, the chord, then the 7 chord a 5th above `next`: `C A7`
 ///    before `Dm7`;
@@ -482,7 +505,7 @@ pub fn substitutes(chord: &str, options: SubstitutesOptions) -> Vec<Substitute> 
         add(SubstituteKind::Contained, vec![sub]);
     }
     if dominant {
-        let two = related_two(chord, options.minor);
+        let two = related_two(chord, options.supertonic);
         add(SubstituteKind::RelatedTwo, vec![two, name.clone()]);
     }
     if let Some(next) = options.next.as_deref().filter(|n| rooted(n).is_some()) {
@@ -614,12 +637,13 @@ mod tests {
 
     #[test]
     fn test_related_two() {
-        assert_eq!(related_two("G7", None), "Dm7");
-        assert_eq!(related_two("G7", Some(true)), "Dm7b5");
-        assert_eq!(related_two("G7b9", None), "Dm7b5");
-        assert_eq!(related_two("G7b9", Some(false)), "Dm7");
-        assert_eq!(related_two("E7", None), "Bm7");
-        assert_eq!(related_two("Cmaj7", None), "");
+        use SupertonicQuality::*;
+        assert_eq!(related_two("G7", Auto), "Dm7");
+        assert_eq!(related_two("G7", HalfDiminished), "Dm7b5");
+        assert_eq!(related_two("G7b9", Auto), "Dm7b5");
+        assert_eq!(related_two("G7b9", Minor7), "Dm7");
+        assert_eq!(related_two("E7", Auto), "Bm7");
+        assert_eq!(related_two("Cmaj7", Auto), "");
     }
 
     #[test]
@@ -815,7 +839,7 @@ mod tests {
     fn test_substitutes_minor() {
         use SubstituteKind::*;
         let minor = SubstitutesOptions {
-            minor: Some(true),
+            supertonic: SupertonicQuality::HalfDiminished,
             ..only(&[RelatedTwo])
         };
         assert_eq!(
@@ -823,7 +847,7 @@ mod tests {
             [sub(RelatedTwo, &["Dm7b5", "G7"])]
         );
         let major = SubstitutesOptions {
-            minor: Some(false),
+            supertonic: SupertonicQuality::Minor7,
             ..only(&[RelatedTwo])
         };
         assert_eq!(substitutes("G7b9", major)[0].chords, ["Dm7", "G7b9"]);

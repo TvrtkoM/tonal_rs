@@ -47,8 +47,8 @@ use crate::scale_type::{ScaleType, all as scale_types, get as get_scale_type};
 use self::degrees::{degree_to_interval, interval_to_degree, probable_degree, sort_by_importance};
 use self::fit::fit_degree_in;
 pub use self::substitutes::{
-    ContainingChord, Substitute, SubstituteKind, SubstitutesOptions, containing, substitutes,
-    tritone_substitute,
+    ContainingChord, Substitute, SubstituteKind, SubstitutesOptions, SupertonicQuality, containing,
+    substitutes, tritone_substitute,
 };
 use self::tensions::{COMMON_CHORD_SCALES, chroma_pcs, clashes, degree_pc, slot_pcs, tensions_of};
 
@@ -96,14 +96,15 @@ pub struct ChordParts<'a> {
     pub intervals: &'a [String],
     /// Chord symbols/aliases of the type.
     pub aliases: &'a [String],
-    /// The tonic pitch class, or empty if none.
-    pub tonic: &'a str,
+    /// The tonic pitch class, or `None` if the chord has none.
+    pub tonic: Option<&'a str>,
     /// The chord-type name, e.g. `"major seventh"`.
     pub kind: &'a str,
-    /// The root pitch class, when a bass note is a chord tone.
-    pub root: &'a str,
-    /// The bass pitch class, for slash chords (empty otherwise).
-    pub bass: &'a str,
+    /// The root pitch class, when a bass note is a chord tone, otherwise
+    /// `None`.
+    pub root: Option<&'a str>,
+    /// The bass pitch class, for slash chords (`None` otherwise).
+    pub bass: Option<&'a str>,
     /// The degree of the root within the chord, when inverted.
     pub root_degree: Option<i32>,
     /// The chord symbol, e.g. `"Cmaj7"`.
@@ -135,10 +136,10 @@ impl Chord {
             chroma: &self.chroma,
             normalized: &self.normalized,
             aliases: &self.aliases,
-            tonic: self.tonic.as_str(),
+            tonic: Some(self.tonic.as_str()).filter(|t| !t.is_empty()),
             kind: &self.kind,
-            root: self.root.as_str(),
-            bass: self.bass.as_str(),
+            root: Some(self.root.as_str()).filter(|r| !r.is_empty()),
+            bass: Some(self.bass.as_str()).filter(|b| !b.is_empty()),
             root_degree: self.root_degree,
             symbol: self.symbol.as_str(),
             notes: &self.notes,
@@ -1209,28 +1210,6 @@ pub fn degrees_by_importance<C: IntoChord>(chord: C) -> Vec<String> {
     sort_by_importance(&formula(chord))
 }
 
-/// What [`fit_note`] keeps.
-///
-/// Its `Display` prints tonal's name, `"non-chord"`.
-///
-/// ```rust
-/// use tonal_rs::chord::FitKeep;
-/// assert_eq!(FitKeep::NonChord.to_string(), "non-chord");
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FitKeep {
-    /// A note that isn't a chord tone of the source chord keeps its degree.
-    NonChord,
-}
-
-impl std::fmt::Display for FitKeep {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            FitKeep::NonChord => "non-chord",
-        })
-    }
-}
-
 /// Options of [`fit_note`].
 ///
 /// ```rust
@@ -1246,9 +1225,9 @@ pub struct FitOptions {
     /// The root of the source chord goes to the slash bass of the target
     /// chord, when it has one.
     pub bass: bool,
-    /// With [`FitKeep::NonChord`], a note that isn't a chord tone of the
-    /// source chord keeps its degree.
-    pub keep: Option<FitKeep>,
+    /// A note that isn't a chord tone of the source chord keeps its degree
+    /// instead of being fitted. Default `false`.
+    pub keep_non_chord: bool,
 }
 
 // The degrees of a scale name ("F locrian"), counted from a root
@@ -1329,13 +1308,13 @@ pub fn fit_degree<C: IntoChord>(degree: &str, to: C, scale: Option<&str>) -> Str
 /// invalid scale.
 ///
 /// ```rust
-/// use tonal_rs::chord::{self, FitKeep, FitOptions};
+/// use tonal_rs::chord::{self, FitOptions};
 /// assert_eq!(chord::fit_note("E4", "C7", "Fm7b5", Default::default()), "Ab4");
 /// assert_eq!(chord::fit_note("F4", "C7", "Fmaj7", Default::default()), "B4");
 /// assert_eq!(chord::fit_note("E", "C7", "Am7", Default::default()), "C");
 /// let bass = FitOptions { bass: true, ..Default::default() };
 /// assert_eq!(chord::fit_note("C3", "C7", "F7/Eb", bass), "Eb3");
-/// let keep = FitOptions { keep: Some(FitKeep::NonChord), ..Default::default() };
+/// let keep = FitOptions { keep_non_chord: true, ..Default::default() };
 /// assert_eq!(chord::fit_note("Db3", "C7", "Fmaj7", keep), "Gb3");
 /// ```
 pub fn fit_note(note_name: &str, from: &str, to: &str, options: FitOptions) -> String {
@@ -1349,7 +1328,7 @@ pub fn fit_note(note_name: &str, from: &str, to: &str, options: FitOptions) -> S
         return String::new();
     };
     let role = degree_of(from, &n.name);
-    let kept = options.keep == Some(FitKeep::NonChord) && !formula_of(&source).contains(&role);
+    let kept = options.keep_non_chord && !formula_of(&source).contains(&role);
     let degree = if kept {
         role
     } else {
@@ -1397,6 +1376,20 @@ mod tests {
 
     fn w(s: &str) -> Vec<String> {
         s.split(' ').map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn test_parts_tonic_root_and_bass_are_optional() {
+        let c = get("Cmaj7/E").unwrap();
+        let p = c.parts();
+        assert_eq!((p.tonic, p.bass), (Some("C"), Some("E")));
+        let p = get("Cmaj7").unwrap();
+        assert_eq!((p.parts().tonic, p.parts().bass), (Some("C"), None));
+        let p = get("maj7").unwrap();
+        assert_eq!(
+            (p.parts().tonic, p.parts().root, p.parts().bass),
+            (None, None, None)
+        );
     }
 
     #[test]
@@ -2369,7 +2362,7 @@ mod tests {
     }
 
     #[test]
-    fn test_note_class_and_fit_keep_display() {
+    fn test_note_class_display() {
         let classes: Vec<String> = [
             NoteClass::ChordTone,
             NoteClass::Tension,
@@ -2380,6 +2373,5 @@ mod tests {
         .map(|c| c.to_string())
         .collect();
         assert_eq!(classes, ["chord tone", "tension", "avoid", "outside"]);
-        assert_eq!(FitKeep::NonChord.to_string(), "non-chord");
     }
 }

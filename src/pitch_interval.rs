@@ -388,9 +388,9 @@ fn parse(str: &str) -> Option<Interval> {
     let oct = (num.abs() - 1).div_euclid(7);
     // the semitones (and so every other field) must fit in an i32
     let _ = i32::try_from(12 * i64::from(oct) + 11 + i64::from(alt.abs())).ok()?;
-    let semitones = semitones(step, alt, oct, Some(dir));
-    let chroma = chroma(step, alt, Some(dir));
-    let PitchCoordinates::Note(coord) = coordinates(step, alt, Some(oct), Some(dir)) else {
+    let semitones = semitones(step, alt, oct, dir);
+    let chroma = chroma(step, alt, dir);
+    let PitchCoordinates::Note(coord) = coordinates(step, alt, Some(oct), dir) else {
         unreachable!("coordinates() always yield NoteCoordinates here");
     };
 

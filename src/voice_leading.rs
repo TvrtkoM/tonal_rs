@@ -112,14 +112,14 @@ pub type VoiceLeadingMove = (String, String);
 ///
 /// ```rust
 /// use tonal_rs::voice_leading::{self, VoiceLeadingOptions};
-/// let mapping = voice_leading::get(&["C4"], &["D4"], VoiceLeadingOptions::default());
-/// assert_eq!(mapping.distance, Some(2.0));
+/// let mapping = voice_leading::get(&["C4"], &["D4"], VoiceLeadingOptions::default()).unwrap();
+/// assert_eq!(mapping.distance, 2.0);
 /// assert_eq!(mapping.moves, [("C4".to_string(), "D4".to_string())]);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct VoiceLeadingMapping {
-    /// The size of the voice leading, or `None` if it can't be computed.
-    pub distance: Option<f64>,
+    /// The size of the voice leading.
+    pub distance: f64,
     /// The move of each voice, from the lowest voice of the first voicing up.
     pub moves: Vec<VoiceLeadingMove>,
 }
@@ -135,7 +135,8 @@ pub struct VoiceLeadingMapping {
 pub struct VoiceLeadingPathOptions {
     /// How to add up the motion of the voices. Default [`VoiceLeadingMetric::L1`].
     pub metric: VoiceLeadingMetric,
-    /// The voicing before the first chord, if any.
+    /// The voicing before the first chord, if any. `Some(vec![])` is the same
+    /// as `None`.
     pub previous: Option<Vec<String>>,
     /// The largest move of a voice, in semitones. A candidate that needs a
     /// larger move from every voicing the path can be at in the chord before is
@@ -152,14 +153,15 @@ pub struct VoiceLeadingPathOptions {
 /// use tonal_rs::voice_leading::{self, VoiceLeadingPathOptions};
 /// let candidates = vec![vec![vec!["C4".to_string()]], vec![vec!["D4".to_string()]]];
 /// let path = voice_leading::path(&candidates, VoiceLeadingPathOptions::default());
-/// assert_eq!(path.voicings, [["C4"], ["D4"]]);
+/// let voicings: Vec<Vec<String>> = path.voicings.into_iter().flatten().collect();
+/// assert_eq!(voicings, [["C4"], ["D4"]]);
 /// assert_eq!(path.cost, 2.0);
 /// assert_eq!(path.steps, [0.0, 2.0]);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct VoiceLeadingPath {
-    /// One voicing per chord, empty for a chord without candidates.
-    pub voicings: Vec<Vec<String>>,
+    /// One voicing per chord, `None` for a chord without candidates.
+    pub voicings: Vec<Option<Vec<String>>>,
     /// The total cost of the path.
     pub cost: f64,
     /// The cost added at each chord: the voice leading into it plus its own.
@@ -278,9 +280,8 @@ fn mapping(from: &[Pitch], to: &[Pitch], metric: VoiceLeadingMetric) -> Option<M
 }
 
 /// Get the smallest voice leading between two voicings (lists of notes with
-/// octave): how far the voices move, and where each voice goes. Returns a
-/// mapping with `distance: None` and no moves if a voicing is empty or has a
-/// note without octave.
+/// octave): how far the voices move, and where each voice goes. Returns `None`
+/// if a voicing is empty or has a note without octave.
 ///
 /// Each voice goes to the voice in the same position counting from the bottom.
 /// When one voicing has fewer notes, some of its notes are doubled, as few as
@@ -296,29 +297,27 @@ fn mapping(from: &[Pitch], to: &[Pitch], metric: VoiceLeadingMetric) -> Option<M
 /// ```rust
 /// use tonal_rs::voice_leading::{self, VoiceLeadingOptions};
 /// let s = |a: &str, b: &str| (a.to_string(), b.to_string());
-/// let mapping = voice_leading::get(&["C4", "E4", "G4"], &["B3", "D4", "G4"], VoiceLeadingOptions::default());
-/// assert_eq!(mapping.distance, Some(3.0));
+/// let mapping = voice_leading::get(&["C4", "E4", "G4"], &["B3", "D4", "G4"], VoiceLeadingOptions::default()).unwrap();
+/// assert_eq!(mapping.distance, 3.0);
 /// assert_eq!(mapping.moves, [s("C4", "B3"), s("E4", "D4"), s("G4", "G4")]);
 ///
-/// let mapping = voice_leading::get(&["C4", "E4", "G4"], &["C4", "E4", "G4", "B4"], VoiceLeadingOptions::default());
+/// let mapping = voice_leading::get(&["C4", "E4", "G4"], &["C4", "E4", "G4", "B4"], VoiceLeadingOptions::default()).unwrap();
 /// assert_eq!(mapping.moves, [s("C4", "C4"), s("E4", "E4"), s("G4", "G4"), s("G4", "B4")]);
 ///
-/// assert_eq!(voice_leading::get(&[], &["C4"], VoiceLeadingOptions::default()).distance, None);
+/// assert_eq!(voice_leading::get(&[], &["C4"], VoiceLeadingOptions::default()), None);
 /// ```
-pub fn get(from: &[&str], to: &[&str], options: VoiceLeadingOptions) -> VoiceLeadingMapping {
+pub fn get(
+    from: &[&str],
+    to: &[&str],
+    options: VoiceLeadingOptions,
+) -> Option<VoiceLeadingMapping> {
     let found = pitches(from)
         .zip(pitches(to))
         .and_then(|(a, b)| mapping(&a, &b, options.metric));
-    match found {
-        Some(m) => VoiceLeadingMapping {
-            distance: Some(m.distance),
-            moves: m.moves.into_iter().map(|(a, b)| (a.note, b.note)).collect(),
-        },
-        None => VoiceLeadingMapping {
-            distance: None,
-            moves: vec![],
-        },
-    }
+    found.map(|m| VoiceLeadingMapping {
+        distance: m.distance,
+        moves: m.moves.into_iter().map(|(a, b)| (a.note, b.note)).collect(),
+    })
 }
 
 /// Get the size of the smallest voice leading between two voicings (lists of
@@ -339,7 +338,7 @@ pub fn get(from: &[&str], to: &[&str], options: VoiceLeadingOptions) -> VoiceLea
 /// assert_eq!(voice_leading::distance(&["C4", "E4"], &["C"], VoiceLeadingOptions::default()), None);
 /// ```
 pub fn distance(from: &[&str], to: &[&str], options: VoiceLeadingOptions) -> Option<f64> {
-    get(from, to, options).distance
+    get(from, to, options).map(|m| m.distance)
 }
 
 // The shortest path between two pitch classes, in semitones (0 to 6)
@@ -441,7 +440,7 @@ struct Step {
 /// [`VoiceLeadingPathOptions::costs`]) is the smallest possible.
 ///
 /// Candidates that are empty or have a note without octave are ignored. A
-/// chord without valid candidates gets an empty voicing and a step of 0, and
+/// chord without valid candidates gets no voicing (`None`) and a step of 0, and
 /// the next chord is led from the last voicing. With
 /// [`VoiceLeadingPathOptions::previous`], the first chord is led from it.
 ///
@@ -464,7 +463,8 @@ struct Step {
 ///     vec![v(&["G4", "B4", "D5"]), v(&["B3", "D4", "G4"])],
 /// ];
 /// let path = voice_leading::path(&candidates, VoiceLeadingPathOptions::default());
-/// assert_eq!(path.voicings, [["C4", "E4", "G4"], ["C4", "F4", "A4"], ["B3", "D4", "G4"]]);
+/// let voicings: Vec<Vec<String>> = path.voicings.into_iter().flatten().collect();
+/// assert_eq!(voicings, [["C4", "E4", "G4"], ["C4", "F4", "A4"], ["B3", "D4", "G4"]]);
 /// assert_eq!(path.steps, [0.0, 3.0, 6.0]);
 /// assert_eq!(path.cost, 9.0);
 /// ```
@@ -577,7 +577,7 @@ pub fn path(candidates: &[Vec<Vec<String>>], options: VoiceLeadingPathOptions) -
         last = Some(c);
     }
 
-    let mut voicings: Vec<Vec<String>> = vec![vec![]; layers.len()];
+    let mut voicings: Vec<Option<Vec<String>>> = vec![None; layers.len()];
     let mut added: Vec<f64> = vec![0.0; layers.len()];
     let Some(last) = last else {
         return VoiceLeadingPath {
@@ -599,7 +599,7 @@ pub fn path(candidates: &[Vec<Vec<String>>], options: VoiceLeadingPathOptions) -
         if layers[c].is_empty() {
             continue;
         }
-        voicings[c] = candidates[c][layers[c][i].index].clone();
+        voicings[c] = Some(candidates[c][layers[c][i].index].clone());
         added[c] = steps[c][i].added;
         current = steps[c][i].back;
     }
@@ -617,6 +617,10 @@ mod tests {
 
     fn voicing(notes: &[&str]) -> Vec<String> {
         notes.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn some_voicing(notes: &[&str]) -> Option<Vec<String>> {
+        Some(voicing(notes))
     }
 
     fn strs(list: &[String]) -> Vec<&str> {
@@ -714,10 +718,10 @@ mod tests {
     fn get_moves_each_voice_to_the_same_position() {
         assert_eq!(
             get(&["C4", "E4", "G4"], &["B3", "D4", "G4"], L1),
-            VoiceLeadingMapping {
-                distance: Some(3.0),
+            Some(VoiceLeadingMapping {
+                distance: 3.0,
                 moves: moves(&[("C4", "B3"), ("E4", "D4"), ("G4", "G4")]),
-            }
+            })
         );
         // the order of the notes doesn't matter
         assert_eq!(
@@ -743,10 +747,10 @@ mod tests {
     fn different_sizes_double_notes_of_the_smaller_voicing() {
         assert_eq!(
             get(&["C4", "E4", "G4"], &["C4", "E4", "G4", "B4"], L1),
-            VoiceLeadingMapping {
-                distance: Some(4.0),
+            Some(VoiceLeadingMapping {
+                distance: 4.0,
                 moves: moves(&[("C4", "C4"), ("E4", "E4"), ("G4", "G4"), ("G4", "B4")]),
-            }
+            })
         );
         assert_eq!(
             distance(&["C4", "E4", "G4", "B4"], &["C4", "E4", "G4"], L1),
@@ -756,13 +760,7 @@ mod tests {
 
     #[test]
     fn invalid_voicings() {
-        assert_eq!(
-            get(&[], &["C4"], L1),
-            VoiceLeadingMapping {
-                distance: None,
-                moves: vec![],
-            }
-        );
+        assert_eq!(get(&[], &["C4"], L1), None);
         assert_eq!(distance(&["C4", "E4"], &["C"], L1), None);
         assert_eq!(distance(&["C4"], &["x"], L1), None);
     }
@@ -882,9 +880,9 @@ mod tests {
             path(&candidates(), VoiceLeadingPathOptions::default()),
             VoiceLeadingPath {
                 voicings: vec![
-                    voicing(&["C4", "E4", "G4"]),
-                    voicing(&["C4", "F4", "A4"]),
-                    voicing(&["B3", "D4", "G4"]),
+                    some_voicing(&["C4", "E4", "G4"]),
+                    some_voicing(&["C4", "F4", "A4"]),
+                    some_voicing(&["B3", "D4", "G4"]),
                 ],
                 cost: 9.0,
                 steps: vec![0.0, 3.0, 6.0],
@@ -933,7 +931,8 @@ mod tests {
             }
             let result = path(&chords, VoiceLeadingPathOptions::default());
             assert_eq!(result.cost, best);
-            assert_eq!(cost(&result.voicings), best);
+            let voicings: Vec<Vec<String>> = result.voicings.iter().flatten().cloned().collect();
+            assert_eq!(cost(&voicings), best);
             assert!(result.cost <= cost(&greedy));
             assert_eq!(result.steps.iter().sum::<f64>(), best);
         }
@@ -948,7 +947,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(result.voicings, [["F4", "A4", "C5"]]);
+        assert_eq!(result.voicings, [some_voicing(&["F4", "A4", "C5"])]);
         assert_eq!(result.cost, 3.0);
     }
 
@@ -961,7 +960,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(result.voicings[1], ["F4", "A4", "C5"]);
+        assert_eq!(result.voicings[1], some_voicing(&["F4", "A4", "C5"]));
     }
 
     #[test]
@@ -976,7 +975,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(result.voicings[1], ["B3", "D4", "G4"]);
+        assert_eq!(result.voicings[1], some_voicing(&["B3", "D4", "G4"]));
         let forced = path(
             &[
                 vec![voicing(&["C4", "E4", "G4"])],
@@ -987,7 +986,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(forced.voicings[1], ["C5", "E5", "G5"]);
+        assert_eq!(forced.voicings[1], some_voicing(&["C5", "E5", "G5"]));
     }
 
     #[test]
@@ -1007,7 +1006,11 @@ mod tests {
         assert_eq!(
             result,
             VoiceLeadingPath {
-                voicings: vec![voicing(&["C4"]), voicing(&["D4"]), voicing(&["E5"])],
+                voicings: vec![
+                    some_voicing(&["C4"]),
+                    some_voicing(&["D4"]),
+                    some_voicing(&["E5"])
+                ],
                 cost: 16.0,
                 steps: vec![0.0, 2.0, 14.0],
             }
@@ -1027,9 +1030,9 @@ mod tests {
             ),
             VoiceLeadingPath {
                 voicings: vec![
-                    voicing(&["C4", "E4", "G4"]),
-                    vec![],
-                    voicing(&["C4", "F4", "A4"])
+                    some_voicing(&["C4", "E4", "G4"]),
+                    None,
+                    some_voicing(&["C4", "F4", "A4"])
                 ],
                 cost: 3.0,
                 steps: vec![0.0, 0.0, 3.0],
@@ -1049,7 +1052,7 @@ mod tests {
                 VoiceLeadingPathOptions::default()
             ),
             VoiceLeadingPath {
-                voicings: vec![vec![], vec![]],
+                voicings: vec![None, None],
                 cost: 0.0,
                 steps: vec![0.0, 0.0],
             }
@@ -1065,6 +1068,6 @@ mod tests {
             ],
             VoiceLeadingPathOptions::default(),
         );
-        assert_eq!(result.voicings[1], ["B3"]);
+        assert_eq!(result.voicings[1], some_voicing(&["B3"]));
     }
 }

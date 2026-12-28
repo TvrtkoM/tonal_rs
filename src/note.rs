@@ -117,7 +117,7 @@ pub fn chroma<T: IntoNote>(note: T) -> Option<i32> {
 /// assert_eq!(note::from_midi(61), "Db4");
 /// ```
 pub fn from_midi(midi: i32) -> String {
-    midi_to_note_name(midi, None)
+    midi_to_note_name(midi, Default::default())
 }
 
 /// Get a note name from a frequency in Hz, preferring flats.
@@ -136,7 +136,7 @@ pub fn from_freq(freq: f32) -> String {
     if !midi.is_finite() {
         return String::new();
     }
-    midi_to_note_name(midi.round() as i32, None)
+    midi_to_note_name(midi.round() as i32, Default::default())
 }
 
 /// Get a note name from a frequency in Hz, preferring sharps.
@@ -155,10 +155,10 @@ pub fn from_freq_sharps(freq: f32) -> String {
     }
     midi_to_note_name(
         midi.round() as i32,
-        Some(ToNoteNameOptions {
-            sharps: Some(true),
-            pitch_class: None,
-        }),
+        ToNoteNameOptions {
+            sharps: true,
+            ..Default::default()
+        },
     )
 }
 
@@ -172,10 +172,10 @@ pub fn from_freq_sharps(freq: f32) -> String {
 pub fn from_midi_sharps(midi: i32) -> String {
     midi_to_note_name(
         midi,
-        Some(ToNoteNameOptions {
-            sharps: Some(true),
-            pitch_class: None,
-        }),
+        ToNoteNameOptions {
+            sharps: true,
+            ..Default::default()
+        },
     )
 }
 
@@ -308,35 +308,38 @@ fn only_notes<T: IntoNote + Clone>(vec: &[T]) -> Vec<Note> {
 
 /// Get note names from a collection, filtering out invalid ones.
 ///
-/// With `None`, returns the seven natural note names. Invalid names are dropped.
+/// Invalid names are dropped. For the seven natural note names, use
+/// [`natural_names`].
 ///
 /// ```rust
 /// use tonal_rs::note;
-/// assert_eq!(note::names::<&str>(None), ["C", "D", "E", "F", "G", "A", "B"]);
-/// assert_eq!(note::names(Some(&["fx", "bb", "x"][..])), ["F##", "Bb"]);
+/// assert_eq!(note::names(&["fx", "bb", "x"]), ["F##", "Bb"]);
 /// ```
-pub fn names<T: IntoNote + Clone>(vec: Option<&[T]>) -> Vec<String> {
-    let Some(vec) = vec else {
-        return NAMES.iter().map(|&c| String::from(c)).collect();
-    };
-    only_notes(vec).into_iter().map(|n| n.name).collect()
+pub fn names<T: IntoNote + Clone>(notes: &[T]) -> Vec<String> {
+    only_notes(notes).into_iter().map(|n| n.name).collect()
+}
+
+/// The seven natural note names, `C` to `B`.
+///
+/// ```rust
+/// use tonal_rs::note;
+/// assert_eq!(note::natural_names(), ["C", "D", "E", "F", "G", "A", "B"]);
+/// ```
+pub fn natural_names() -> Vec<String> {
+    NAMES.iter().map(|&c| String::from(c)).collect()
 }
 
 /// Get sorted note names, filtering out invalid ones.
 ///
-/// Sorts with the given comparator, defaulting to [`ascending`]. Invalid notes
-/// are removed, so the result may be shorter (or empty) than the input.
+/// Sorts with the given comparator ([`ascending`] or [`descending`]). Invalid
+/// notes are removed, so the result may be shorter (or empty) than the input.
 ///
 /// ```rust
 /// use tonal_rs::note;
 /// let notes = ["c2", "c5", "c1", "c0", "c"];
-/// assert_eq!(note::sorted_names(&notes, None), ["C", "C0", "C1", "C2", "C5"]);
+/// assert_eq!(note::sorted_names(&notes, note::ascending), ["C", "C0", "C1", "C2", "C5"]);
 /// ```
-pub fn sorted_names<T: IntoNote + Clone>(
-    notes: &[T],
-    comparator: Option<NoteComparator>,
-) -> Vec<String> {
-    let comparator = comparator.unwrap_or(ascending);
+pub fn sorted_names<T: IntoNote + Clone>(notes: &[T], comparator: NoteComparator) -> Vec<String> {
     let mut notes = only_notes(notes);
     notes.sort_by(comparator);
     notes.into_iter().map(|n| n.name).collect()
@@ -356,7 +359,7 @@ pub fn sorted_names<T: IntoNote + Clone>(
 /// ```
 pub fn sorted_uniq_names<T: IntoNote + Clone>(notes: &[T]) -> Vec<String> {
     let mut seen = HashSet::new();
-    sorted_names(notes, Some(ascending))
+    sorted_names(notes, ascending)
         .into_iter()
         .filter(|name| seen.insert(name.clone()))
         .collect()
@@ -388,10 +391,10 @@ pub fn simplify<T: IntoNote>(note: T) -> String {
 
     midi_to_note_name(
         midi,
-        Some(ToNoteNameOptions {
-            sharps: Some(note.alt > 0),
-            pitch_class: Some(note.oct.is_none()),
-        }),
+        ToNoteNameOptions {
+            sharps: note.alt > 0,
+            pitch_class: note.oct.is_none(),
+        },
     )
 }
 
@@ -418,10 +421,10 @@ pub fn enharmonic(note: &str, dest: Option<&str>) -> String {
         Some(d) => d.into_note(),
         None => midi_to_note_name(
             src.midi.unwrap_or(src.chroma),
-            Some(ToNoteNameOptions {
-                sharps: Some(src.alt < 0),
-                pitch_class: Some(true),
-            }),
+            ToNoteNameOptions {
+                sharps: src.alt < 0,
+                pitch_class: true,
+            },
         )
         .into_note(),
     };
@@ -776,31 +779,28 @@ mod tests {
 
     #[test]
     fn test_names() {
-        assert_eq!(names::<&str>(None), words("C D E F G A B"));
+        assert_eq!(natural_names(), words("C D E F G A B"));
         // TS passes a mixed array with numbers/objects/null; here just note-ish
         // strings — the invalid ones are filtered out.
-        assert_eq!(
-            names(Some(&["fx", "bb", "nothing", "x"][..])),
-            words("F## Bb")
-        );
+        assert_eq!(names(&["fx", "bb", "nothing", "x"]), words("F## Bb"));
     }
 
     #[test]
     fn test_sorted_names() {
         assert_eq!(
-            sorted_names(&words("c f g a b h j"), None),
+            sorted_names(&words("c f g a b h j"), ascending),
             words("C F G A B")
         );
         assert_eq!(
-            sorted_names(&words("c f g a b h j j h b a g f c"), None),
+            sorted_names(&words("c f g a b h j j h b a g f c"), ascending),
             words("C C F F G G A A B B")
         );
         assert_eq!(
-            sorted_names(&words("c2 c5 c1 c0 c6 c"), None),
+            sorted_names(&words("c2 c5 c1 c0 c6 c"), ascending),
             words("C C0 C1 C2 C5 C6")
         );
         assert_eq!(
-            sorted_names(&words("c2 c5 c1 c0 c6 c"), Some(descending)),
+            sorted_names(&words("c2 c5 c1 c0 c6 c"), descending),
             words("C6 C5 C2 C1 C0 C")
         );
     }

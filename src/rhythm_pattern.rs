@@ -1,6 +1,8 @@
 //! Create and manipulate rhythmic onset patterns.
 //!
-//! A [`RhythmPattern`] is a sequence of `0`/`1` steps where `1` marks an onset.
+//! A [`RhythmPattern`] is a sequence of steps, where `true` marks an onset and
+//! `false` a rest.
+//!
 //! Build patterns from binary/hex numbers ([`binary`], [`hex`]), durations
 //! ([`from_durations`]), onset positions ([`from_onsets`]), randomness
 //! ([`random`], [`probability`]) or the Euclidean algorithm ([`euclid`]), and
@@ -12,26 +14,23 @@
 //! [`complement`], [`necklace`], [`interval_vector`], [`is_maximally_even`],
 //! [`evenness`], [`is_deep`], [`has_oddity`], [`oddity`], [`offbeatness`] and
 //! [`distance`] (see [`RhythmDistanceMetric`]).
-//!
-//! A [`RhythmPattern`] is a `Vec<u8>`, so a slice can hold values other than
-//! `0` and `1`. [`rotate`] rotates it as it is; the other functions that take
-//! a pattern return their empty value (`[]`, `None` or `false`).
 
-/// A rhythm as a sequence of steps, where `1` is an onset and `0` is a rest.
-pub type RhythmPattern = Vec<u8>;
+/// A rhythm as a sequence of steps, where `true` is an onset and `false` is a
+/// rest.
+pub type RhythmPattern = Vec<bool>;
 
 /// Build a pattern from the binary digits of each number.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::binary(&[13]), [1, 1, 0, 1]);
-/// assert_eq!(rhythm_pattern::binary(&[12, 13]), [1, 1, 0, 0, 1, 1, 0, 1]);
+/// assert_eq!(rhythm_pattern::binary(&[13]), [true, true, false, true]);
+/// assert_eq!(rhythm_pattern::binary(&[12, 13]), [true, true, false, false, true, true, false, true]);
 /// ```
 pub fn binary(numbers: &[u32]) -> RhythmPattern {
     let mut pattern = RhythmPattern::new();
     for number in numbers {
         for digit in format!("{number:b}").chars() {
-            pattern.push(if digit == '1' { 1 } else { 0 });
+            pattern.push(digit == '1');
         }
     }
     pattern
@@ -41,7 +40,7 @@ pub fn binary(numbers: &[u32]) -> RhythmPattern {
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::hex("8f"), [1, 0, 0, 0, 1, 1, 1, 1]);
+/// assert_eq!(rhythm_pattern::hex("8f"), [true, false, false, false, true, true, true, true]);
 /// ```
 pub fn hex(hex_number: &str) -> RhythmPattern {
     let mut pattern = RhythmPattern::new();
@@ -51,7 +50,7 @@ pub fn hex(hex_number: &str) -> RhythmPattern {
             None => "0000".to_string(),
         };
         for digit in binary.chars() {
-            pattern.push(if digit == '1' { 1 } else { 0 });
+            pattern.push(digit == '1');
         }
     }
     pattern
@@ -66,15 +65,15 @@ pub fn hex(hex_number: &str) -> RhythmPattern {
 /// ```rust
 /// # #![allow(deprecated)]
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::onsets(&[1, 2, 2, 1]), [1, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+/// assert_eq!(rhythm_pattern::onsets(&[1, 2, 2, 1]), [true, false, true, false, false, true, false, false, true, false]);
 /// assert_eq!(rhythm_pattern::onsets(&[1, 2]), rhythm_pattern::from_durations(&[2, 3]));
 /// ```
 #[deprecated(note = "the numbers are gaps: use from_durations with each number + 1")]
 pub fn onsets(numbers: &[u32]) -> RhythmPattern {
     let mut pattern = RhythmPattern::new();
     for number in numbers {
-        pattern.push(1);
-        pattern.extend(std::iter::repeat_n(0, *number as usize));
+        pattern.push(true);
+        pattern.extend(std::iter::repeat_n(false, *number as usize));
     }
     pattern
 }
@@ -84,16 +83,16 @@ pub fn onsets(numbers: &[u32]) -> RhythmPattern {
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::from_durations(&[3, 3, 2]), [1, 0, 0, 1, 0, 0, 1, 0]);
-/// assert_eq!(rhythm_pattern::from_durations(&[1, 2, 2, 1]), [1, 1, 0, 1, 0, 1]);
-/// assert_eq!(rhythm_pattern::from_durations(&[2, 0, 1]), [1, 0, 1]);
+/// assert_eq!(rhythm_pattern::from_durations(&[3, 3, 2]), [true, false, false, true, false, false, true, false]);
+/// assert_eq!(rhythm_pattern::from_durations(&[1, 2, 2, 1]), [true, true, false, true, false, true]);
+/// assert_eq!(rhythm_pattern::from_durations(&[2, 0, 1]), [true, false, true]);
 /// ```
 pub fn from_durations(durations: &[u32]) -> RhythmPattern {
     let mut pattern = RhythmPattern::new();
     for duration in durations {
         if *duration > 0 {
-            pattern.push(1);
-            pattern.extend(std::iter::repeat_n(0, *duration as usize - 1));
+            pattern.push(true);
+            pattern.extend(std::iter::repeat_n(false, *duration as usize - 1));
         }
     }
     pattern
@@ -106,42 +105,32 @@ pub fn from_durations(durations: &[u32]) -> RhythmPattern {
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::from_onsets(&[0, 3, 6], Some(8)), [1, 0, 0, 1, 0, 0, 1, 0]);
-/// assert_eq!(rhythm_pattern::from_onsets(&[0, 2, 5, 8], None), [1, 0, 1, 0, 0, 1, 0, 0, 1]);
-/// assert_eq!(rhythm_pattern::from_onsets(&[0, 3], Some(2)), [1, 0]);
+/// assert_eq!(rhythm_pattern::from_onsets(&[0, 3, 6], Some(8)), [true, false, false, true, false, false, true, false]);
+/// assert_eq!(rhythm_pattern::from_onsets(&[0, 2, 5, 8], None), [true, false, true, false, false, true, false, false, true]);
+/// assert_eq!(rhythm_pattern::from_onsets(&[0, 3], Some(2)), [true, false]);
 /// ```
 pub fn from_onsets(positions: &[u32], length: Option<usize>) -> RhythmPattern {
     let size = length.unwrap_or_else(|| positions.iter().max().map_or(0, |max| *max as usize + 1));
-    let mut pattern = vec![0; size];
+    let mut pattern = vec![false; size];
     for position in positions {
         if let Some(step) = pattern.get_mut(*position as usize) {
-            *step = 1;
+            *step = true;
         }
     }
     pattern
 }
 
-fn is_pattern(pattern: &[u8]) -> bool {
-    pattern.iter().all(|step| *step <= 1)
-}
-
 /// Get the positions of the onsets of a pattern, counted from 0.
-///
-/// Returns an empty vec if the pattern has a value other than `0` and `1`.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::to_onsets(&[1, 0, 0, 1, 0, 0, 1, 0]), [0, 3, 6]);
-/// assert!(rhythm_pattern::to_onsets(&[1, 2]).is_empty());
+/// assert_eq!(rhythm_pattern::to_onsets(&[true, false, false, true, false, false, true, false]), [0, 3, 6]);
 /// ```
-pub fn to_onsets(pattern: &[u8]) -> Vec<usize> {
-    if !is_pattern(pattern) {
-        return Vec::new();
-    }
+pub fn to_onsets(pattern: &[bool]) -> Vec<usize> {
     pattern
         .iter()
         .enumerate()
-        .filter(|(_, step)| **step == 1)
+        .filter(|(_, step)| **step)
         .map(|(i, _)| i)
         .collect()
 }
@@ -151,14 +140,14 @@ pub fn to_onsets(pattern: &[u8]) -> Vec<usize> {
 ///
 /// The pattern is a loop, so the last onset lasts until the first one comes
 /// round again (rests before the first onset count there). Returns an empty
-/// vec if the pattern has no onsets or has a value other than `0` and `1`.
+/// vec if the pattern has no onsets.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::to_durations(&[1, 0, 0, 1, 0, 0, 1, 0]), [3, 3, 2]);
-/// assert_eq!(rhythm_pattern::to_durations(&[0, 1, 0, 1]), [2, 2]);
+/// assert_eq!(rhythm_pattern::to_durations(&[true, false, false, true, false, false, true, false]), [3, 3, 2]);
+/// assert_eq!(rhythm_pattern::to_durations(&[false, true, false, true]), [2, 2]);
 /// ```
-pub fn to_durations(pattern: &[u8]) -> Vec<usize> {
+pub fn to_durations(pattern: &[bool]) -> Vec<usize> {
     let positions = to_onsets(pattern);
     let n = pattern.len();
     positions
@@ -183,12 +172,12 @@ pub fn to_durations(pattern: &[u8]) -> Vec<usize> {
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// // a constant source above the threshold marks every step as an onset
-/// assert_eq!(rhythm_pattern::random_with(4, 0.5, || 1.0), [1, 1, 1, 1]);
+/// assert_eq!(rhythm_pattern::random_with(4, 0.5, || 1.0), [true, true, true, true]);
 /// ```
 pub fn random_with(length: usize, probability: f64, mut rnd: impl FnMut() -> f64) -> RhythmPattern {
     let mut pattern = RhythmPattern::new();
     for _ in 0..length {
-        pattern.push(if rnd() >= probability { 1 } else { 0 });
+        pattern.push(rnd() >= probability);
     }
     pattern
 }
@@ -213,14 +202,11 @@ pub fn random(length: usize, probability: f64) -> RhythmPattern {
 /// use tonal_rs::rhythm_pattern;
 /// assert_eq!(
 ///     rhythm_pattern::probability_with(&[0.5, 0.2, 0.0, 1.0, 0.0], || 0.5),
-///     [1, 0, 0, 1, 0],
+///     [true, false, false, true, false],
 /// );
 /// ```
 pub fn probability_with(probabilities: &[f64], mut rnd: impl FnMut() -> f64) -> RhythmPattern {
-    probabilities
-        .iter()
-        .map(|p| if rnd() <= *p { 1 } else { 0 })
-        .collect()
+    probabilities.iter().map(|p| rnd() <= *p).collect()
 }
 
 /// Build a pattern where each step is an onset with its own probability, using
@@ -231,7 +217,7 @@ pub fn probability_with(probabilities: &[f64], mut rnd: impl FnMut() -> f64) -> 
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// // probability 1.0 is always an onset, regardless of the random draw
-/// assert_eq!(rhythm_pattern::probability(&[1.0, 1.0, 1.0]), [1, 1, 1]);
+/// assert_eq!(rhythm_pattern::probability(&[1.0, 1.0, 1.0]), [true, true, true]);
 /// ```
 #[cfg(feature = "random")]
 pub fn probability(probabilities: &[f64]) -> RhythmPattern {
@@ -242,10 +228,10 @@ pub fn probability(probabilities: &[f64]) -> RhythmPattern {
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::rotate(&[1, 0, 0, 1], 1), [1, 1, 0, 0]);
-/// assert_eq!(rhythm_pattern::rotate(&[1, 0, 0, 1], -1), [0, 0, 1, 1]);
+/// assert_eq!(rhythm_pattern::rotate(&[true, false, false, true], 1), [true, true, false, false]);
+/// assert_eq!(rhythm_pattern::rotate(&[true, false, false, true], -1), [false, false, true, true]);
 /// ```
-pub fn rotate(pattern: &[u8], rotations: i32) -> RhythmPattern {
+pub fn rotate(pattern: &[bool], rotations: i32) -> RhythmPattern {
     let len = pattern.len();
     if len == 0 {
         return RhythmPattern::new();
@@ -264,16 +250,16 @@ pub fn rotate(pattern: &[u8], rotations: i32) -> RhythmPattern {
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert_eq!(rhythm_pattern::euclid(8, 3), [1, 0, 0, 1, 0, 0, 1, 0]);
+/// assert_eq!(rhythm_pattern::euclid(8, 3), [true, false, false, true, false, false, true, false]);
 /// // no beats, only rests
-/// assert_eq!(rhythm_pattern::euclid(4, 0), [0, 0, 0, 0]);
+/// assert_eq!(rhythm_pattern::euclid(4, 0), [false, false, false, false]);
 /// ```
 pub fn euclid(steps: usize, beats: usize) -> RhythmPattern {
     let mut pattern = RhythmPattern::new();
     let mut d: i64 = -1;
     for i in 0..steps {
         let v = ((i as f64) * (beats as f64 / steps as f64)).floor() as i64;
-        pattern.push(if beats > 0 && v != d { 1 } else { 0 });
+        pattern.push(beats > 0 && v != d);
         d = v;
     }
     pattern
@@ -289,43 +275,34 @@ fn gcd(a: usize, b: usize) -> usize {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-/// Get the complement of a pattern: the rhythm of its rests (every `0`
-/// becomes `1` and every `1` becomes `0`).
-///
-/// Returns an empty vec if the pattern has a value other than `0` and `1`.
+/// Get the complement of a pattern: the rhythm of its rests (every rest
+/// becomes an onset and every onset a rest).
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// assert_eq!(
-///     rhythm_pattern::complement(&[1, 0, 0, 1, 0, 0, 1, 0]),
-///     [0, 1, 1, 0, 1, 1, 0, 1],
+///     rhythm_pattern::complement(&[true, false, false, true, false, false, true, false]),
+///     [false, true, true, false, true, true, false, true],
 /// );
 /// ```
-pub fn complement(pattern: &[u8]) -> RhythmPattern {
-    if !is_pattern(pattern) {
-        return RhythmPattern::new();
-    }
-    pattern.iter().map(|step| 1 - step).collect()
+pub fn complement(pattern: &[bool]) -> RhythmPattern {
+    pattern.iter().map(|step| !step).collect()
 }
 
 /// Get the necklace of a pattern: the rotation that is the largest when read
 /// as a binary number, so it starts with an onset.
 ///
 /// All the rotations of a pattern have the same necklace, so two rhythms are
-/// rotations of each other when their necklaces are equal. Returns an empty
-/// vec if the pattern has a value other than `0` and `1`.
+/// rotations of each other when their necklaces are equal.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// assert_eq!(
-///     rhythm_pattern::necklace(&[0, 1, 0, 0, 1, 0, 0, 1]),
-///     [1, 0, 1, 0, 0, 1, 0, 0],
+///     rhythm_pattern::necklace(&[false, true, false, false, true, false, false, true]),
+///     [true, false, true, false, false, true, false, false],
 /// );
 /// ```
-pub fn necklace(pattern: &[u8]) -> RhythmPattern {
-    if !is_pattern(pattern) {
-        return RhythmPattern::new();
-    }
+pub fn necklace(pattern: &[bool]) -> RhythmPattern {
     let mut best = pattern.to_vec();
     for r in 1..pattern.len() {
         let rotation = rotate(pattern, -(r as i32));
@@ -341,18 +318,14 @@ pub fn necklace(pattern: &[u8]) -> RhythmPattern {
 ///
 /// The distance between two onsets is the shortest way round the loop (in a
 /// cycle of 16 steps, the onsets at 0 and 10 are 6 steps apart). Index 0 is
-/// distance 1. Returns an empty vec if the pattern has a value other than `0`
-/// and `1`.
+/// distance 1.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// let son = rhythm_pattern::from_durations(&[3, 3, 4, 2, 4]);
 /// assert_eq!(rhythm_pattern::interval_vector(&son), [0, 1, 2, 2, 0, 3, 2, 0]);
 /// ```
-pub fn interval_vector(pattern: &[u8]) -> Vec<usize> {
-    if !is_pattern(pattern) {
-        return Vec::new();
-    }
+pub fn interval_vector(pattern: &[bool]) -> Vec<usize> {
     let n = pattern.len();
     let positions = to_onsets(pattern);
     let mut vector = vec![0; n / 2];
@@ -370,15 +343,15 @@ pub fn interval_vector(pattern: &[u8]) -> Vec<usize> {
 /// Every pair of onsets that are the same number of onsets apart is the same
 /// number of steps apart, or one step more. Patterns with fewer than two
 /// onsets are maximally even, and [`euclid`] always gives one. Returns `false`
-/// if the pattern is empty or has a value other than `0` and `1`.
+/// if the pattern is empty.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert!(rhythm_pattern::is_maximally_even(&[1, 0, 0, 1, 0, 0, 1, 0]));
-/// assert!(!rhythm_pattern::is_maximally_even(&[1, 1, 0, 1, 0, 0, 0, 0]));
+/// assert!(rhythm_pattern::is_maximally_even(&[true, false, false, true, false, false, true, false]));
+/// assert!(!rhythm_pattern::is_maximally_even(&[true, true, false, true, false, false, false, false]));
 /// ```
-pub fn is_maximally_even(pattern: &[u8]) -> bool {
-    if !is_pattern(pattern) || pattern.is_empty() {
+pub fn is_maximally_even(pattern: &[bool]) -> bool {
+    if pattern.is_empty() {
         return false;
     }
     let n = pattern.len();
@@ -417,8 +390,7 @@ fn chord_sum(positions: &[usize], n: usize) -> f64 {
 /// with the steps drawn on a circle, divided by the same sum for a maximally
 /// even pattern with as many onsets. It is 1 for a maximally even pattern (and
 /// for one with fewer than two onsets), and lower the more the onsets bunch
-/// together. Returns `None` if the pattern is empty or has a value other than
-/// `0` and `1`.
+/// together. Returns `None` if the pattern is empty.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
@@ -427,8 +399,8 @@ fn chord_sum(positions: &[usize], n: usize) -> f64 {
 /// let son = rhythm_pattern::from_durations(&[3, 3, 4, 2, 4]);
 /// assert!(rhythm_pattern::evenness(&son).unwrap() < 1.0);
 /// ```
-pub fn evenness(pattern: &[u8]) -> Option<f64> {
-    if !is_pattern(pattern) || pattern.is_empty() {
+pub fn evenness(pattern: &[bool]) -> Option<f64> {
+    if pattern.is_empty() {
         return None;
     }
     if is_maximally_even(pattern) {
@@ -444,15 +416,15 @@ pub fn evenness(pattern: &[u8]) -> Option<f64> {
 /// [`interval_vector`]) occurs a different number of times.
 ///
 /// Distances that don't occur aren't counted. Returns `false` if the pattern
-/// has fewer than two onsets or has a value other than `0` and `1`.
+/// has fewer than two onsets.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
-/// assert!(rhythm_pattern::is_deep(&[1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1]));
+/// assert!(rhythm_pattern::is_deep(&[true, false, true, false, true, true, false, true, false, true, false, true]));
 /// let son = rhythm_pattern::from_durations(&[3, 3, 4, 2, 4]);
 /// assert!(!rhythm_pattern::is_deep(&son));
 /// ```
-pub fn is_deep(pattern: &[u8]) -> bool {
+pub fn is_deep(pattern: &[bool]) -> bool {
     let counts: Vec<usize> = interval_vector(pattern)
         .into_iter()
         .filter(|count| *count > 0)
@@ -465,24 +437,22 @@ pub fn is_deep(pattern: &[u8]) -> bool {
 /// opposite each other on the loop, so none splits it into two equal halves.
 ///
 /// A pattern with an odd number of steps always has it. Returns `false` if the
-/// pattern is empty or has a value other than `0` and `1`.
+/// pattern is empty.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// assert!(rhythm_pattern::has_oddity(&rhythm_pattern::from_durations(&[3, 3, 4, 2, 4])));
 /// assert!(!rhythm_pattern::has_oddity(&rhythm_pattern::from_durations(&[4, 2, 4, 2, 4])));
 /// ```
-pub fn has_oddity(pattern: &[u8]) -> bool {
-    if !is_pattern(pattern) || pattern.is_empty() {
+pub fn has_oddity(pattern: &[bool]) -> bool {
+    if pattern.is_empty() {
         return false;
     }
     let n = pattern.len();
     if n % 2 == 1 {
         return true;
     }
-    to_onsets(pattern)
-        .iter()
-        .all(|p| pattern[(p + n / 2) % n] == 0)
+    to_onsets(pattern).iter().all(|p| !pattern[(p + n / 2) % n])
 }
 
 /// Get how far a pattern is from losing its rhythmic oddity: for each onset,
@@ -490,15 +460,15 @@ pub fn has_oddity(pattern: &[u8]) -> bool {
 ///
 /// Higher is odder; a pattern with two opposite onsets can still score above
 /// 0. Returns `None` if the length is odd (no step is opposite another), or if
-/// the pattern is empty or has a value other than `0` and `1`.
+/// the pattern is empty.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// assert_eq!(rhythm_pattern::oddity(&rhythm_pattern::from_durations(&[3, 3, 4, 2, 4])), Some(7));
 /// assert_eq!(rhythm_pattern::oddity(&rhythm_pattern::from_durations(&[3, 3, 4, 4, 2])), Some(4));
 /// ```
-pub fn oddity(pattern: &[u8]) -> Option<u32> {
-    if !is_pattern(pattern) || pattern.is_empty() {
+pub fn oddity(pattern: &[bool]) -> Option<u32> {
+    if pattern.is_empty() {
         return None;
     }
     let n = pattern.len();
@@ -525,15 +495,15 @@ pub fn oddity(pattern: &[u8]) -> Option<u32> {
 ///
 /// These are the steps that share no divisor with the length: the odd steps of
 /// a loop of 16, steps 1, 5, 7 and 11 of a loop of 12. Returns `None` if the
-/// pattern is empty or has a value other than `0` and `1`.
+/// pattern is empty.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern;
 /// assert_eq!(rhythm_pattern::offbeatness(&rhythm_pattern::from_durations(&[3, 3, 4, 2, 4])), Some(1));
-/// assert_eq!(rhythm_pattern::offbeatness(&[1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1]), Some(3));
+/// assert_eq!(rhythm_pattern::offbeatness(&[true, false, true, false, true, true, false, true, false, true, false, true]), Some(3));
 /// ```
-pub fn offbeatness(pattern: &[u8]) -> Option<u32> {
-    if !is_pattern(pattern) || pattern.is_empty() {
+pub fn offbeatness(pattern: &[bool]) -> Option<u32> {
+    if pattern.is_empty() {
         return None;
     }
     let n = pattern.len();
@@ -579,22 +549,21 @@ impl std::fmt::Display for RhythmDistanceMetric {
 ///   need the same number of onsets.
 ///
 /// Returns `None` if the lengths (or, for `Swap`, the numbers of onsets)
-/// differ, or if a pattern has a value other than `0` and `1`. Both distances
-/// compare the patterns as written, so a rhythm and its rotation can be far
+/// differ. Both distances compare the patterns as written, so a rhythm and its rotation can be far
 /// apart: compare their [`necklace`]s for that.
 ///
 /// ```rust
 /// use tonal_rs::rhythm_pattern::{self, RhythmDistanceMetric};
 /// assert_eq!(
-///     rhythm_pattern::distance(&[1, 0, 1, 0], &[1, 1, 0, 0], RhythmDistanceMetric::Hamming),
+///     rhythm_pattern::distance(&[true, false, true, false], &[true, true, false, false], RhythmDistanceMetric::Hamming),
 ///     Some(2),
 /// );
 /// let shiko = rhythm_pattern::from_durations(&[4, 2, 4, 2, 4]);
 /// let gahu = rhythm_pattern::from_durations(&[3, 3, 4, 4, 2]);
 /// assert_eq!(rhythm_pattern::distance(&shiko, &gahu, RhythmDistanceMetric::Swap), Some(3));
 /// ```
-pub fn distance(a: &[u8], b: &[u8], metric: RhythmDistanceMetric) -> Option<u32> {
-    if !is_pattern(a) || !is_pattern(b) || a.len() != b.len() {
+pub fn distance(a: &[bool], b: &[bool], metric: RhythmDistanceMetric) -> Option<u32> {
+    if a.len() != b.len() {
         return None;
     }
     match metric {
@@ -623,19 +592,30 @@ mod tests {
 
     #[test]
     fn test_binary() {
-        assert_eq!(binary(&[13]), [1, 1, 0, 1]);
-        assert_eq!(binary(&[12, 13]), [1, 1, 0, 0, 1, 1, 0, 1]);
+        assert_eq!(binary(&[13]), [true, true, false, true]);
+        assert_eq!(
+            binary(&[12, 13]),
+            [true, true, false, false, true, true, false, true]
+        );
     }
 
     #[test]
     fn test_hex() {
-        assert_eq!(hex("8f"), [1, 0, 0, 0, 1, 1, 1, 1]);
+        assert_eq!(
+            hex("8f"),
+            [true, false, false, false, true, true, true, true]
+        );
     }
 
     #[test]
     #[allow(deprecated)]
     fn test_onsets() {
-        assert_eq!(onsets(&[1, 2, 2, 1]), [1, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+        assert_eq!(
+            onsets(&[1, 2, 2, 1]),
+            [
+                true, false, true, false, false, true, false, false, true, false
+            ]
+        );
     }
 
     #[test]
@@ -645,7 +625,10 @@ mod tests {
             current += 0.1;
             current
         };
-        assert_eq!(random_with(5, 0.5, sequential), [0, 0, 1, 1, 1]);
+        assert_eq!(
+            random_with(5, 0.5, sequential),
+            [false, false, true, true, true]
+        );
     }
 
     #[cfg(feature = "random")]
@@ -659,7 +642,7 @@ mod tests {
     fn test_probability_with() {
         assert_eq!(
             probability_with(&[0.5, 0.2, 0.0, 1.0, 0.0], || 0.5),
-            [1, 0, 0, 1, 0]
+            [true, false, false, true, false]
         );
     }
 
@@ -672,18 +655,42 @@ mod tests {
 
     #[test]
     fn test_rotate() {
-        assert_eq!(rotate(&[1, 0, 0, 1], 0), [1, 0, 0, 1]);
-        assert_eq!(rotate(&[1, 0, 0, 1], 1), [1, 1, 0, 0]);
-        assert_eq!(rotate(&[1, 0, 0, 1], 2), [0, 1, 1, 0]);
-        assert_eq!(rotate(&[1, 0, 0, 1], 3), [0, 0, 1, 1]);
-        assert_eq!(rotate(&[1, 0, 0, 1], 4), [1, 0, 0, 1]);
-        assert_eq!(rotate(&[1, 0, 0, 1], -1), [0, 0, 1, 1]);
-        assert_eq!(rotate(&[1, 0, 0, 1], -2), [0, 1, 1, 0]);
+        assert_eq!(
+            rotate(&[true, false, false, true], 0),
+            [true, false, false, true]
+        );
+        assert_eq!(
+            rotate(&[true, false, false, true], 1),
+            [true, true, false, false]
+        );
+        assert_eq!(
+            rotate(&[true, false, false, true], 2),
+            [false, true, true, false]
+        );
+        assert_eq!(
+            rotate(&[true, false, false, true], 3),
+            [false, false, true, true]
+        );
+        assert_eq!(
+            rotate(&[true, false, false, true], 4),
+            [true, false, false, true]
+        );
+        assert_eq!(
+            rotate(&[true, false, false, true], -1),
+            [false, false, true, true]
+        );
+        assert_eq!(
+            rotate(&[true, false, false, true], -2),
+            [false, true, true, false]
+        );
     }
 
     #[test]
     fn test_euclid() {
-        assert_eq!(euclid(8, 3), [1, 0, 0, 1, 0, 0, 1, 0]);
+        assert_eq!(
+            euclid(8, 3),
+            [true, false, false, true, false, false, true, false]
+        );
     }
 
     #[test]
@@ -695,14 +702,14 @@ mod tests {
 
     #[test]
     fn test_euclid_extra() {
-        assert_eq!(euclid(4, 4), [1, 1, 1, 1]);
+        assert_eq!(euclid(4, 4), [true, true, true, true]);
         assert!(euclid(0, 0).is_empty());
     }
 
     #[test]
     fn test_euclid_without_beats() {
-        assert_eq!(euclid(4, 0), [0, 0, 0, 0]);
-        assert_eq!(euclid(8, 0), [0; 8]);
+        assert_eq!(euclid(4, 0), [false, false, false, false]);
+        assert_eq!(euclid(8, 0), [false; 8]);
     }
 
     // The six timelines of Toussaint's book, as durations in a loop of 16 steps
@@ -714,57 +721,78 @@ mod tests {
         ("gahu", [3, 3, 4, 4, 2]),
         ("bossa", [3, 3, 4, 3, 3]),
     ];
-    const MAJOR: [u8; 12] = [1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1];
-    const PENTATONIC: [u8; 12] = [1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0];
+    const MAJOR: [bool; 12] = [
+        true, false, true, false, true, true, false, true, false, true, false, true,
+    ];
+    const PENTATONIC: [bool; 12] = [
+        true, false, true, false, true, false, false, true, false, true, false, false,
+    ];
 
     fn timeline(name: &str) -> RhythmPattern {
         let (_, d) = TIMELINES.iter().find(|(n, _)| *n == name).unwrap();
         from_durations(d)
     }
 
-    fn by_name<T>(f: impl Fn(&[u8]) -> T) -> Vec<T> {
+    fn by_name<T>(f: impl Fn(&[bool]) -> T) -> Vec<T> {
         TIMELINES.iter().map(|(n, _)| f(&timeline(n))).collect()
     }
 
     #[test]
     fn test_from_durations() {
-        assert_eq!(from_durations(&[3, 3, 2]), [1, 0, 0, 1, 0, 0, 1, 0]);
-        assert_eq!(from_durations(&[1, 2, 2, 1]), [1, 1, 0, 1, 0, 1]);
-        assert_eq!(from_durations(&[2, 0, 1]), [1, 0, 1]);
+        assert_eq!(
+            from_durations(&[3, 3, 2]),
+            [true, false, false, true, false, false, true, false]
+        );
+        assert_eq!(
+            from_durations(&[1, 2, 2, 1]),
+            [true, true, false, true, false, true]
+        );
+        assert_eq!(from_durations(&[2, 0, 1]), [true, false, true]);
         assert!(from_durations(&[]).is_empty());
         assert!(from_durations(&[0, 0]).is_empty());
     }
 
     #[test]
     fn test_from_onsets() {
-        assert_eq!(from_onsets(&[0, 3, 6], Some(8)), [1, 0, 0, 1, 0, 0, 1, 0]);
+        assert_eq!(
+            from_onsets(&[0, 3, 6], Some(8)),
+            [true, false, false, true, false, false, true, false]
+        );
         assert_eq!(
             from_onsets(&[0, 2, 5, 8], Some(10)),
-            [1, 0, 1, 0, 0, 1, 0, 0, 1, 0]
+            [
+                true, false, true, false, false, true, false, false, true, false
+            ]
         );
         assert_eq!(
             from_onsets(&[0, 2, 5, 8], None),
-            [1, 0, 1, 0, 0, 1, 0, 0, 1]
+            [true, false, true, false, false, true, false, false, true]
         );
-        assert_eq!(from_onsets(&[2, 0], None), [1, 0, 1]);
-        assert_eq!(from_onsets(&[1, 1], None), [0, 1]);
-        assert_eq!(from_onsets(&[0, 3], Some(2)), [1, 0]);
-        assert_eq!(from_onsets(&[], Some(3)), [0, 0, 0]);
+        assert_eq!(from_onsets(&[2, 0], None), [true, false, true]);
+        assert_eq!(from_onsets(&[1, 1], None), [false, true]);
+        assert_eq!(from_onsets(&[0, 3], Some(2)), [true, false]);
+        assert_eq!(from_onsets(&[], Some(3)), [false, false, false]);
         assert!(from_onsets(&[], None).is_empty());
         assert!(from_onsets(&[0, 1], Some(0)).is_empty());
     }
 
     #[test]
     fn test_to_onsets_and_durations() {
-        assert_eq!(to_onsets(&[1, 0, 0, 1, 0, 0, 1, 0]), [0, 3, 6]);
-        assert_eq!(to_durations(&[1, 0, 0, 1, 0, 0, 1, 0]), [3, 3, 2]);
+        assert_eq!(
+            to_onsets(&[true, false, false, true, false, false, true, false]),
+            [0, 3, 6]
+        );
+        assert_eq!(
+            to_durations(&[true, false, false, true, false, false, true, false]),
+            [3, 3, 2]
+        );
         // a loop: the rests before the first onset belong to the last one
-        assert_eq!(to_durations(&[0, 1, 0, 1]), [2, 2]);
-        assert_eq!(to_durations(&[0, 0, 1, 0]), [4]);
-        assert_eq!(to_durations(&[1]), [1]);
-        assert!(to_durations(&[0, 0]).is_empty());
+        assert_eq!(to_durations(&[false, true, false, true]), [2, 2]);
+        assert_eq!(to_durations(&[false, false, true, false]), [4]);
+        assert_eq!(to_durations(&[true]), [1]);
+        assert!(to_durations(&[false, false]).is_empty());
         assert!(to_onsets(&[]).is_empty());
-        assert!(to_onsets(&[0, 0]).is_empty());
+        assert!(to_onsets(&[false, false]).is_empty());
     }
 
     #[test]
@@ -797,42 +825,22 @@ mod tests {
     }
 
     #[test]
-    fn test_invalid_values() {
-        assert!(to_onsets(&[1, 2]).is_empty());
-        assert!(to_durations(&[1, 2]).is_empty());
-        assert!(complement(&[1, 2]).is_empty());
-        assert!(necklace(&[1, 2]).is_empty());
-        assert!(interval_vector(&[1, 2]).is_empty());
-        assert!(!is_maximally_even(&[1, 2]));
-        assert_eq!(evenness(&[1, 2]), None);
-        assert!(!is_deep(&[1, 2]));
-        assert!(!has_oddity(&[1, 2]));
-        assert_eq!(oddity(&[1, 2]), None);
-        assert_eq!(offbeatness(&[1, 2]), None);
-        assert_eq!(
-            distance(&[1, 2], &[1, 0], RhythmDistanceMetric::Hamming),
-            None
-        );
-        assert_eq!(distance(&[1, 0], &[1, 2], RhythmDistanceMetric::Swap), None);
-    }
-
-    #[test]
     fn test_complement() {
         assert_eq!(
-            complement(&[1, 0, 0, 1, 0, 0, 1, 0]),
-            [0, 1, 1, 0, 1, 1, 0, 1]
+            complement(&[true, false, false, true, false, false, true, false]),
+            [false, true, true, false, true, true, false, true]
         );
         let son = timeline("son");
         assert_eq!(complement(&complement(&son)), son);
         assert!(complement(&[]).is_empty());
-        assert_eq!(complement(&[0, 0]), [1, 1]);
+        assert_eq!(complement(&[false, false]), [true, true]);
     }
 
     #[test]
     fn test_necklace() {
         assert_eq!(
-            necklace(&[0, 1, 0, 0, 1, 0, 0, 1]),
-            [1, 0, 1, 0, 0, 1, 0, 0]
+            necklace(&[false, true, false, false, true, false, false, true]),
+            [true, false, true, false, false, true, false, false]
         );
         let son = timeline("son");
         for r in 0..16 {
@@ -840,7 +848,7 @@ mod tests {
         }
         assert_ne!(necklace(&son), necklace(&timeline("rumba")));
         assert!(necklace(&[]).is_empty());
-        assert_eq!(necklace(&[0, 0, 0]), [0, 0, 0]);
+        assert_eq!(necklace(&[false, false, false]), [false, false, false]);
     }
 
     #[test]
@@ -860,15 +868,19 @@ mod tests {
         let distinct = by_name(|p| interval_vector(p).iter().filter(|c| **c > 0).count());
         assert_eq!(distinct, [4, 5, 6, 7, 7, 4]);
         assert_eq!(interval_vector(&MAJOR), [2, 5, 4, 3, 6, 1]);
-        assert!(interval_vector(&[1]).is_empty());
+        assert!(interval_vector(&[true]).is_empty());
         assert!(interval_vector(&[]).is_empty());
-        assert_eq!(interval_vector(&[0, 0, 0, 0]), [0, 0]);
+        assert_eq!(interval_vector(&[false, false, false, false]), [0, 0]);
     }
 
     #[test]
     fn test_is_maximally_even() {
-        assert!(is_maximally_even(&[1, 0, 0, 1, 0, 0, 1, 0]));
-        assert!(!is_maximally_even(&[1, 1, 0, 1, 0, 0, 0, 0]));
+        assert!(is_maximally_even(&[
+            true, false, false, true, false, false, true, false
+        ]));
+        assert!(!is_maximally_even(&[
+            true, true, false, true, false, false, false, false
+        ]));
         assert_eq!(
             by_name(is_maximally_even),
             [false, false, false, false, false, true]
@@ -883,7 +895,7 @@ mod tests {
             }
         }
         assert!(!is_maximally_even(&[]));
-        assert!(is_maximally_even(&[0, 0, 0]));
+        assert!(is_maximally_even(&[false, false, false]));
     }
 
     #[test]
@@ -901,8 +913,8 @@ mod tests {
         }
         // bunched onsets are the least even
         assert!(evenness(&from_onsets(&[0, 1, 2, 3, 4], Some(16))).unwrap() < 0.5);
-        assert_eq!(evenness(&[0, 0, 0]), Some(1.0));
-        assert_eq!(evenness(&[1, 0, 0]), Some(1.0));
+        assert_eq!(evenness(&[false, false, false]), Some(1.0));
+        assert_eq!(evenness(&[true, false, false]), Some(1.0));
         assert_eq!(evenness(&[]), None);
     }
 
@@ -912,8 +924,8 @@ mod tests {
         assert!(is_deep(&MAJOR));
         assert!(is_deep(&PENTATONIC));
         assert!(is_deep(&from_onsets(&[2, 5, 8, 11], Some(16))));
-        assert!(!is_deep(&[1, 0, 0]));
-        assert!(!is_deep(&[0, 0, 0, 0]));
+        assert!(!is_deep(&[true, false, false]));
+        assert!(!is_deep(&[false, false, false, false]));
         assert!(!is_deep(&[]));
     }
 
@@ -924,12 +936,12 @@ mod tests {
             by_name(oddity),
             [Some(6), Some(7), Some(5), Some(5), Some(4), Some(6)]
         );
-        assert!(has_oddity(&[1, 0, 0]));
-        assert_eq!(oddity(&[1, 0, 0]), None);
+        assert!(has_oddity(&[true, false, false]));
+        assert_eq!(oddity(&[true, false, false]), None);
         assert!(!has_oddity(&[]));
         assert_eq!(oddity(&[]), None);
-        assert!(has_oddity(&[0, 0, 0, 0]));
-        assert_eq!(oddity(&[0, 0, 0, 0]), Some(0));
+        assert!(has_oddity(&[false, false, false, false]));
+        assert_eq!(oddity(&[false, false, false, false]), Some(0));
     }
 
     #[test]
@@ -939,8 +951,8 @@ mod tests {
             [Some(0), Some(1), Some(2), Some(2), Some(1), Some(2)]
         );
         assert_eq!(offbeatness(&MAJOR), Some(3));
-        assert_eq!(offbeatness(&[1]), Some(0));
-        assert_eq!(offbeatness(&[0, 0, 0]), Some(0));
+        assert_eq!(offbeatness(&[true]), Some(0));
+        assert_eq!(offbeatness(&[false, false, false]), Some(0));
         assert_eq!(offbeatness(&[]), None);
     }
 
@@ -951,11 +963,18 @@ mod tests {
             distance(&timeline("shiko"), &timeline("gahu"), Swap),
             Some(3)
         );
-        assert_eq!(distance(&[1, 0, 1, 0], &[1, 1, 0, 0], Hamming), Some(2));
         assert_eq!(
             distance(
-                &[1, 0, 1, 0],
-                &[1, 1, 0, 0],
+                &[true, false, true, false],
+                &[true, true, false, false],
+                Hamming
+            ),
+            Some(2)
+        );
+        assert_eq!(
+            distance(
+                &[true, false, true, false],
+                &[true, true, false, false],
                 RhythmDistanceMetric::default()
             ),
             Some(2)
@@ -969,11 +988,14 @@ mod tests {
                 }
             }
         }
-        assert_eq!(distance(&[1, 0], &[1, 0, 0], Hamming), None);
-        assert_eq!(distance(&[1, 0], &[1, 1], Swap), None);
+        assert_eq!(
+            distance(&[true, false], &[true, false, false], Hamming),
+            None
+        );
+        assert_eq!(distance(&[true, false], &[true, true], Swap), None);
         assert_eq!(distance(&[], &[], Hamming), Some(0));
         assert_eq!(distance(&[], &[], Swap), Some(0));
-        assert_eq!(distance(&[0, 0], &[0, 0], Swap), Some(0));
-        assert_eq!(distance(&[1, 0], &[0, 1], Swap), Some(1));
+        assert_eq!(distance(&[false, false], &[false, false], Swap), Some(0));
+        assert_eq!(distance(&[true, false], &[false, true], Swap), Some(1));
     }
 }

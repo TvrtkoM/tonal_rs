@@ -115,7 +115,7 @@ fn has_any_third_and_perfect_fifth_and_any_seventh(chord_type: &ChordType) -> bo
 }
 
 fn with_perfect_fifth(chroma: &str) -> Option<String> {
-    let chroma_num = chroma.pcset_num() as u16;
+    let chroma_num = chroma.pcset_num()? as u16;
     if has_non_perfect_fifth(chroma_num) {
         Some(chroma.to_string())
     } else {
@@ -124,7 +124,7 @@ fn with_perfect_fifth(chroma: &str) -> Option<String> {
 }
 
 fn add_perfect_fifth(chroma: &str) -> Option<String> {
-    ((chroma.pcset_num() as u16 | PERFECT_FIFTH) as i32).pcset_chroma()
+    ((chroma.pcset_num()? as u16 | PERFECT_FIFTH) as i32).pcset_chroma()
 }
 
 // A reading without its perfect fifth goes after the inversions that have
@@ -548,7 +548,7 @@ mod tests {
                         let c = chord::get(name.as_str()).unwrap_or_else(|| panic!("{name}"));
                         let p = c.parts();
                         assert_eq!(chroma(p.notes), chroma(&inversion), "{name}");
-                        let bass = if p.bass.is_empty() { p.tonic } else { p.bass };
+                        let bass = p.bass.or(p.tonic).unwrap();
                         assert_eq!(note_chroma(bass), note_chroma(&inversion[0]), "{name}");
                     }
                 }
@@ -582,7 +582,7 @@ mod tests {
                     let c = chord::get(name.as_str()).unwrap_or_else(|| panic!("{name}"));
                     let p = c.parts();
                     assert_eq!(chroma(p.notes), chroma(&without_fifth), "{name}");
-                    let bass = if p.bass.is_empty() { p.tonic } else { p.bass };
+                    let bass = p.bass.or(p.tonic).unwrap();
                     assert_eq!(note_chroma(bass), note_chroma(&tonic), "{name}");
                 }
             }
@@ -610,7 +610,7 @@ mod tests {
                     let refs: Vec<&str> = notes.iter().map(String::as_str).collect();
                     let first = detect_default(&refs).into_iter().next().unwrap_or_default();
                     match chord::get(first.as_str()) {
-                        Some(c) => c.parts().tonic != tonic || !c.parts().bass.is_empty(),
+                        Some(c) => c.parts().tonic != Some(tonic) || c.parts().bass.is_some(),
                         None => true,
                     }
                 })

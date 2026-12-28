@@ -25,6 +25,7 @@ pub use self::pivot::{PivotChord, PivotChordsOptions};
 pub use self::substitutes::{
     BorrowedChord, KeySubstitute, KeySubstituteKind, KeySubstitutesOptions,
 };
+pub use crate::chord::SupertonicQuality;
 use crate::chord::tritone_substitute;
 use crate::note::{transpose, transpose_fifths};
 use crate::pitch::Named;
@@ -43,12 +44,12 @@ pub struct KeyScale {
     pub(crate) scale: Vec<String>,
     pub(crate) triads: Vec<String>,
     pub(crate) chords: Vec<String>,
-    pub(crate) chords_harmonic_function: Vec<String>,
+    pub(crate) chords_harmonic_function: Vec<Option<HarmonicFunction>>,
     pub(crate) chord_scales: Vec<String>,
-    pub(crate) secondary_dominants: Vec<String>,
-    pub(crate) secondary_dominant_supertonics: Vec<String>,
-    pub(crate) substitute_dominants: Vec<String>,
-    pub(crate) substitute_dominant_supertonics: Vec<String>,
+    pub(crate) secondary_dominants: Vec<Option<String>>,
+    pub(crate) secondary_dominant_supertonics: Vec<Option<String>>,
+    pub(crate) substitute_dominants: Vec<Option<String>>,
+    pub(crate) substitute_dominant_supertonics: Vec<Option<String>>,
 }
 
 /// A major key: its scale plus tonic, relative minor and key signature.
@@ -114,22 +115,27 @@ pub struct KeyScaleParts<'a> {
     pub triads: &'a [String],
     /// The diatonic seventh chords.
     pub chords: &'a [String],
-    /// The harmonic function of each chord (`T`, `SD`, `D`).
-    pub chords_harmonic_function: &'a [String],
+    /// The harmonic function of each chord, or `None` for a degree without one
+    /// (the sixth and seventh of the melodic minor scale).
+    pub chords_harmonic_function: &'a [Option<HarmonicFunction>],
     /// The scale to use over each chord.
     pub chord_scales: &'a [String],
-    /// The secondary dominant of each degree.
-    pub secondary_dominants: &'a [String],
+    /// The secondary dominant of each degree, or `None` for a degree without
+    /// one.
+    pub secondary_dominants: &'a [Option<String>],
     /// The related ii chord of each secondary dominant: an m7, or an m7b5
-    /// when the degree's triad is minor or diminished.
-    pub secondary_dominant_supertonics: &'a [String],
+    /// when the degree's triad is minor or diminished. `None` where the degree
+    /// has no secondary dominant.
+    pub secondary_dominant_supertonics: &'a [Option<String>],
     /// The tritone-substitute dominant of each degree, as
     /// [`chord::tritone_substitute`](crate::chord::tritone_substitute) spells
     /// it: a diminished 5th above the secondary dominant (`Gb7` for `C7`),
     /// unless that needs a double flat or sharp (`A7`, not `Bbb7`, for `Eb7`).
-    pub substitute_dominants: &'a [String],
-    /// The related ii chord of each substitute dominant, always an m7.
-    pub substitute_dominant_supertonics: &'a [String],
+    /// `None` where the degree has no secondary dominant.
+    pub substitute_dominants: &'a [Option<String>],
+    /// The related ii chord of each substitute dominant, always an m7, or
+    /// `None` where the degree has no substitute dominant.
+    pub substitute_dominant_supertonics: &'a [Option<String>],
 }
 
 /// A borrowing, fully public view of a [`MajorKey`], returned by
@@ -251,31 +257,27 @@ fn supertonic_root(dominant: &str) -> String {
 
 // The related ii of each secondary dominant: m7b5 when the dominant resolves to
 // a minor or diminished triad, m7 otherwise.
-fn supertonics(dominants: &[String], target_triads: &[&str]) -> Vec<String> {
+fn supertonics(dominants: &[Option<String>], target_triads: &[&str]) -> Vec<Option<String>> {
     dominants
         .iter()
         .zip(target_triads)
         .map(|(chord, target)| {
-            if chord.is_empty() {
-                return String::new();
-            }
+            let chord = chord.as_ref()?;
             let is_minor = matches!(*target, "m" | "dim");
             let quality = if is_minor { "m7b5" } else { "m7" };
-            format!("{}{quality}", supertonic_root(chord))
+            Some(format!("{}{quality}", supertonic_root(chord)))
         })
         .collect()
 }
 
 // The related ii of each substitute dominant, always m7.
-fn substitute_supertonics(dominants: &[String]) -> Vec<String> {
+fn substitute_supertonics(dominants: &[Option<String>]) -> Vec<Option<String>> {
     dominants
         .iter()
         .map(|chord| {
-            if chord.is_empty() {
-                String::new()
-            } else {
-                format!("{}m7", supertonic_root(chord))
-            }
+            chord
+                .as_ref()
+                .map(|chord| format!("{}m7", supertonic_root(chord)))
         })
         .collect()
 }
@@ -303,31 +305,25 @@ fn key_scale(
 
         let chords = map_scale_to_type(&scale, chord_types, "");
 
-        let secondary_dominants: Vec<_> = scale
+        let secondary_dominants: Vec<Option<String>> = scale
             .iter()
             .map(|note| {
                 let note = transpose(note.as_str(), "5P");
                 let seventh = format!("{}7", note);
 
                 if scale.contains(&note) && !chords.contains(&seventh) {
-                    seventh
+                    Some(seventh)
                 } else {
-                    String::new()
+                    None
                 }
             })
             .collect();
 
         let secondary_dominant_supertonics = supertonics(&secondary_dominants, triads);
 
-        let substitute_dominants: Vec<String> = secondary_dominants
+        let substitute_dominants: Vec<Option<String>> = secondary_dominants
             .iter()
-            .map(|chord| {
-                if chord.is_empty() {
-                    String::new()
-                } else {
-                    tritone_substitute(chord)
-                }
-            })
+            .map(|chord| chord.as_ref().map(|chord| tritone_substitute(chord)))
             .collect();
 
         let substitute_dominant_supertonics = substitute_supertonics(&substitute_dominants);
@@ -335,8 +331,10 @@ fn key_scale(
         let grades: Vec<String> = grades.iter().map(|g| g.to_string()).collect();
         let triads: Vec<String> = map_scale_to_type(&scale, triads, "");
 
-        let chords_harmonic_function: Vec<String> =
-            harmonic_functions.iter().map(|h| h.to_string()).collect();
+        let chords_harmonic_function: Vec<Option<HarmonicFunction>> = harmonic_functions
+            .iter()
+            .map(|h| HarmonicFunction::from_name(h))
+            .collect();
 
         let chord_scales = map_scale_to_type(&scale, chord_scales, " ");
 
@@ -450,12 +448,10 @@ fn melodic_scale(tonic: &str) -> KeyScale {
 /// assert_eq!(c.parts().minor_relative, "A");
 /// assert_eq!(c.parts().key_signature, "");
 /// let scale = c.parts().scale.parts();
-/// assert_eq!(scale.secondary_dominants, ["", "A7", "B7", "C7", "D7", "E7", ""]);
-/// assert_eq!(
-///     scale.secondary_dominant_supertonics,
-///     ["", "Em7b5", "F#m7b5", "Gm7", "Am7", "Bm7b5", ""]
-/// );
-/// assert_eq!(scale.substitute_dominants, ["", "Eb7", "F7", "Gb7", "Ab7", "Bb7", ""]);
+/// assert_eq!(scale.secondary_dominants[0], None);
+/// assert_eq!(scale.secondary_dominants[1].as_deref(), Some("A7"));
+/// assert_eq!(scale.secondary_dominant_supertonics[1].as_deref(), Some("Em7b5"));
+/// assert_eq!(scale.substitute_dominants[1].as_deref(), Some("Eb7"));
 /// ```
 pub fn major_key(tonic: &str) -> Option<MajorKey> {
     let pc = tonic.into_note().map(|n| n.pc)?;
@@ -512,45 +508,39 @@ pub fn minor_key(tonic: &str) -> Option<MinorKey> {
     Some(key)
 }
 
-fn update_chord(chords: &mut Vec<KeyChord>, name: &String, new_role: &String) {
-    if name.is_empty() {
-        return;
-    }
-
-    let role_empty = new_role.is_empty();
-
-    match chords.iter_mut().find(|chord| chord.name == *name) {
+fn update_chord(chords: &mut Vec<KeyChord>, name: &str, new_role: Option<String>) {
+    match chords.iter_mut().find(|chord| chord.name == name) {
         Some(kc) => {
-            if !role_empty && !kc.roles.iter().any(|r| r == new_role) {
-                kc.roles.push(new_role.to_string());
+            if let Some(role) = new_role
+                && !kc.roles.contains(&role)
+            {
+                kc.roles.push(role);
             }
         }
         None => chords.push(KeyChord {
-            name: name.clone(),
-            roles: if role_empty {
-                vec![]
-            } else {
-                vec![new_role.clone()]
-            },
+            name: name.to_string(),
+            roles: new_role.into_iter().collect(),
         }),
     }
 }
 
 fn key_chords_of(key: &KeyScale, chords: &mut Vec<KeyChord>) {
     for (i, name) in key.chords.iter().enumerate() {
-        update_chord(chords, name, &key.chords_harmonic_function[i]);
+        let function = key.chords_harmonic_function[i].map(|f| f.to_string());
+        update_chord(chords, name, function);
     }
-    for (i, name) in key.secondary_dominants.iter().enumerate() {
-        update_chord(chords, name, &format!("V/{}", key.grades[i]));
-    }
-    for (i, name) in key.secondary_dominant_supertonics.iter().enumerate() {
-        update_chord(chords, name, &format!("ii/{}", key.grades[i]));
-    }
-    for (i, name) in key.substitute_dominants.iter().enumerate() {
-        update_chord(chords, name, &format!("subV/{}", key.grades[i]));
-    }
-    for (i, name) in key.substitute_dominant_supertonics.iter().enumerate() {
-        update_chord(chords, name, &format!("subii/{}", key.grades[i]));
+    let applied: [(&[Option<String>], &str); 4] = [
+        (&key.secondary_dominants, "V"),
+        (&key.secondary_dominant_supertonics, "ii"),
+        (&key.substitute_dominants, "subV"),
+        (&key.substitute_dominant_supertonics, "subii"),
+    ];
+    for (names, role) in applied {
+        for (i, name) in names.iter().enumerate() {
+            if let Some(name) = name {
+                update_chord(chords, name, Some(format!("{role}/{}", key.grades[i])));
+            }
+        }
     }
 }
 
@@ -687,7 +677,7 @@ pub fn major_tonic_from_key_signature<T: IntoMajorTonic>(sig: T) -> Option<Strin
 /// let am7 = key::analyze_chord("C major", "Am7", next("D7"));
 /// assert_eq!(am7[0].numeral, "ii7/V");
 /// assert_eq!(am7[0].source, ChordSource::RelatedTwo);
-/// assert_eq!(am7[0].target, "V");
+/// assert_eq!(am7[0].target.as_deref(), Some("V"));
 /// assert_eq!(am7[1].numeral, "vi7");
 /// assert_eq!(am7[1].source, ChordSource::Diatonic);
 /// // a minor chord has a lowercase numeral and its type without the "m"
@@ -698,7 +688,7 @@ pub fn major_tonic_from_key_signature<T: IntoMajorTonic>(sig: T) -> Option<Strin
 /// assert_eq!(numeral("C major", "Fm7"), "iv7");
 /// assert_eq!(numeral("A minor", "Bm7b5"), "ii7b5");
 /// assert_eq!(numeral("A minor", "AmMaj7"), "iMaj7");
-/// assert_eq!(key::analyze_chord("A minor", "E7", Default::default())[0].scale, "A harmonic minor");
+/// assert_eq!(key::analyze_chord("A minor", "E7", Default::default())[0].scale.as_deref(), Some("A harmonic minor"));
 /// ```
 pub fn analyze_chord(key: &str, chord: &str, options: AnalyzeChordOptions) -> Vec<ChordReading> {
     analyze::key_forms(key).map_or(vec![], |forms| analyze::analyze(&forms, chord, &options))
@@ -756,8 +746,8 @@ pub fn borrowed_chords(key: &str) -> Vec<BorrowedChord> {
 ///   a dominant for `V7`).
 ///
 /// The related ii of a dominant is an m7b5 when its target (a 4th up) is a
-/// minor chord of the key, unless `minor` says otherwise: `Bm7b5` for `E7` in
-/// C. `kinds` keeps only those kinds. Returns `[]` for an invalid key or a
+/// minor chord of the key, unless `supertonic` says otherwise: `Bm7b5` for
+/// `E7` in C. `kinds` keeps only those kinds. Returns `[]` for an invalid key or a
 /// chord without root.
 ///
 /// [`chord::substitutes`]: crate::chord::substitutes
@@ -828,6 +818,10 @@ mod tests {
 
     fn strs(v: &[String]) -> Vec<&str> {
         v.iter().map(|s| s.as_str()).collect()
+    }
+
+    fn opt_strs(v: &[Option<String>]) -> Vec<Option<&str>> {
+        v.iter().map(|s| s.as_deref()).collect()
     }
 
     #[test]
@@ -941,8 +935,8 @@ mod tests {
     fn test_secondary_dominants() {
         let major = major_key("C").unwrap();
         assert_eq!(
-            strs(&major.scale.secondary_dominants),
-            ["", "A7", "B7", "C7", "D7", "E7", ""]
+            opt_strs(&major.scale.secondary_dominants),
+            list("- A7 B7 C7 D7 E7 -")
         );
     }
 
@@ -996,31 +990,31 @@ mod tests {
         let major = major_key("C").unwrap();
         let minor = minor_key("C").unwrap();
 
-        let mut groups: Vec<&[String]> = vec![];
+        let mut groups: Vec<Vec<&str>> = vec![];
         for scale in [
             &major.scale,
             &minor.natural,
             &minor.harmonic,
             &minor.melodic,
         ] {
-            groups.extend([
-                &scale.chords[..],
+            groups.push(strs(&scale.chords));
+            for group in [
                 &scale.secondary_dominants,
                 &scale.secondary_dominant_supertonics,
                 &scale.substitute_dominants,
                 &scale.substitute_dominant_supertonics,
-            ]);
+            ] {
+                groups.push(group.iter().flatten().map(|n| n.as_str()).collect());
+            }
         }
 
         for group in groups {
             for name in group {
-                if !name.is_empty() {
-                    let parsed = crate::chord::get(name.as_str());
-                    assert!(
-                        parsed.is_some_and(|c| !c.name.is_empty()),
-                        "invalid chord: {name}"
-                    );
-                }
+                let parsed = crate::chord::get(name);
+                assert!(
+                    parsed.is_some_and(|c| !c.name.is_empty()),
+                    "invalid chord: {name}"
+                );
             }
         }
     }
@@ -1041,7 +1035,19 @@ mod tests {
         assert_eq!(s.scale.join(" "), "C D E F G A B");
         assert_eq!(s.triads.join(" "), "C Dm Em F G Am Bdim");
         assert_eq!(s.chords.join(" "), "Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Bm7b5");
-        assert_eq!(s.chords_harmonic_function.join(" "), "T SD T SD D T D");
+        assert_eq!(
+            s.chords_harmonic_function,
+            [
+                HarmonicFunction::T,
+                HarmonicFunction::SD,
+                HarmonicFunction::T,
+                HarmonicFunction::SD,
+                HarmonicFunction::D,
+                HarmonicFunction::T,
+                HarmonicFunction::D
+            ]
+            .map(Some)
+        );
         assert_eq!(
             strs(s.chord_scales),
             [
@@ -1057,9 +1063,9 @@ mod tests {
     }
 
     // Split a space separated list, "-" standing for an empty string
-    fn list(s: &str) -> Vec<&str> {
+    fn list(s: &str) -> Vec<Option<&str>> {
         s.split(' ')
-            .map(|x| if x == "-" { "" } else { x })
+            .map(|x| if x == "-" { None } else { Some(x) })
             .collect()
     }
 
@@ -1075,22 +1081,22 @@ mod tests {
         } = minor_key("C").unwrap();
         // A7 → Dm, B7 → Em, C7 → F, D7 → G, E7 → Am
         assert_eq!(
-            strs(&major.secondary_dominant_supertonics),
+            opt_strs(&major.secondary_dominant_supertonics),
             list("- Em7b5 F#m7b5 Gm7 Am7 Bm7b5 -")
         );
         // G7 → Cm, C7 → Fm, D7 → Gm, Eb7 → Ab, F7 → Bb
         assert_eq!(
-            strs(&natural.secondary_dominant_supertonics),
+            opt_strs(&natural.secondary_dominant_supertonics),
             list("Dm7b5 - - Gm7b5 Am7b5 Bbm7 Cm7")
         );
         // C7 → Fm, D7 → G, Eb7 → Ab
         assert_eq!(
-            strs(&harmonic.secondary_dominant_supertonics),
+            opt_strs(&harmonic.secondary_dominant_supertonics),
             list("- - - Gm7b5 Am7 Bbm7 -")
         );
         // A7 → Dm, C7 → F, D7 → G
         assert_eq!(
-            strs(&melodic.secondary_dominant_supertonics),
+            opt_strs(&melodic.secondary_dominant_supertonics),
             list("- Em7b5 - Gm7 Am7 - -")
         );
     }
@@ -1107,19 +1113,19 @@ mod tests {
         } = minor_key("C").unwrap();
         // Eb7 → Dm, F7 → Em, Gb7 → F, Ab7 → G, Bb7 → Am
         assert_eq!(
-            strs(&major.substitute_dominant_supertonics),
+            opt_strs(&major.substitute_dominant_supertonics),
             list("- Bbm7 Cm7 Dbm7 Ebm7 Fm7 -")
         );
         assert_eq!(
-            strs(&natural.substitute_dominant_supertonics),
+            opt_strs(&natural.substitute_dominant_supertonics),
             list("Abm7 - - Dbm7 Ebm7 Em7 F#m7")
         );
         assert_eq!(
-            strs(&harmonic.substitute_dominant_supertonics),
+            opt_strs(&harmonic.substitute_dominant_supertonics),
             list("- - - Dbm7 Ebm7 Em7 -")
         );
         assert_eq!(
-            strs(&melodic.substitute_dominant_supertonics),
+            opt_strs(&melodic.substitute_dominant_supertonics),
             list("- Bbm7 - Dbm7 Ebm7 - -")
         );
     }
@@ -1244,17 +1250,23 @@ mod tests {
         // as chord::tritone_substitute: B7, not Cb7, for F7
         let eb = major_key("Eb").unwrap().scale;
         assert_eq!(
-            strs(&eb.substitute_dominants),
+            opt_strs(&eb.substitute_dominants),
             list("- Gb7 Ab7 A7 B7 Db7 -")
         );
         assert_eq!(
-            strs(&eb.substitute_dominant_supertonics),
+            opt_strs(&eb.substitute_dominant_supertonics),
             list("- Dbm7 Ebm7 Em7 F#m7 Abm7 -")
         );
         let gb = major_key("Gb").unwrap().scale;
-        assert_eq!(strs(&gb.substitute_dominants), list("- A7 B7 C7 D7 E7 -"));
+        assert_eq!(
+            opt_strs(&gb.substitute_dominants),
+            list("- A7 B7 C7 D7 E7 -")
+        );
         let c = minor_key("C").unwrap().natural;
-        assert_eq!(strs(&c.substitute_dominants), list("Db7 - - Gb7 Ab7 A7 B7"));
+        assert_eq!(
+            opt_strs(&c.substitute_dominants),
+            list("Db7 - - Gb7 Ab7 A7 B7")
+        );
         let is_awkward = |name: &str| {
             let mut chars = name.chars();
             let letter = chars.next();
@@ -1270,6 +1282,7 @@ mod tests {
                 s.substitute_dominants
                     .into_iter()
                     .chain(s.substitute_dominant_supertonics)
+                    .flatten()
             })
             .filter(|name| is_awkward(name))
             .collect();
@@ -1334,7 +1347,7 @@ mod tests {
 
     #[test]
     fn test_per_degree_arrays_are_the_chord_substitutes() {
-        use crate::chord::{SubstituteKind, SubstitutesOptions};
+        use crate::chord::{SubstituteKind, SubstitutesOptions, SupertonicQuality};
         use crate::chord_type::ChordQuality;
         // The V7 a chord resolves to by the substitutes catalogue
         let dominant_of = |chord: &str| {
@@ -1351,7 +1364,11 @@ mod tests {
         let related_two = |dominant: &str, minor: bool| {
             let options = SubstitutesOptions {
                 kinds: Some(vec![SubstituteKind::RelatedTwo]),
-                minor: Some(minor),
+                supertonic: if minor {
+                    SupertonicQuality::HalfDiminished
+                } else {
+                    SupertonicQuality::Minor7
+                },
                 ..Default::default()
             };
             crate::chord::substitutes(dominant, options)
@@ -1371,23 +1388,22 @@ mod tests {
                 &minor.melodic,
             ] {
                 for (i, chord) in scale.chords.iter().enumerate() {
-                    let dominant = &scale.secondary_dominants[i];
-                    if dominant.is_empty() {
+                    let Some(dominant) = &scale.secondary_dominants[i] else {
                         continue;
-                    }
+                    };
                     assert_eq!(dominant_of(chord), *dominant, "{chord} in {tonic}");
-                    let sub = &scale.substitute_dominants[i];
+                    let sub = scale.substitute_dominants[i].as_ref().unwrap();
                     assert_eq!(tritone_substitute(dominant), *sub, "{chord} in {tonic}");
                     let minor = crate::chord::get(chord.as_str())
                         .is_some_and(|c| c.quality == ChordQuality::Minor);
                     assert_eq!(
                         related_two(dominant, minor),
-                        scale.secondary_dominant_supertonics[i],
+                        *scale.secondary_dominant_supertonics[i].as_ref().unwrap(),
                         "{chord} in {tonic}"
                     );
                     assert_eq!(
                         related_two(sub, false),
-                        scale.substitute_dominant_supertonics[i],
+                        *scale.substitute_dominant_supertonics[i].as_ref().unwrap(),
                         "{chord} in {tonic}"
                     );
                 }

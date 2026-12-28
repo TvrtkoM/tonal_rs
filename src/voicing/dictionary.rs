@@ -24,7 +24,7 @@ pub(crate) fn search(
         return vec![];
     };
 
-    let notes_in_range = range::chromatic(range, None);
+    let notes_in_range = range::chromatic(range, Default::default());
     let top = range.get(1).copied().unwrap_or("");
 
     let mut voiced: Vec<Vec<String>> = vec![];

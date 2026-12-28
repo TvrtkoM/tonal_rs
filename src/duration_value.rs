@@ -130,28 +130,28 @@ impl FromStr for DurationValue {
 
 /// Get the value of a duration as a fraction of a whole note.
 ///
-/// Returns `0.` for an unknown duration.
+/// Returns `None` for an unknown duration.
 ///
 /// ```rust
 /// use tonal_rs::duration_value;
-/// assert_eq!(duration_value::value("q"), 0.25);
-/// assert_eq!(duration_value::value("zz"), 0.0);
+/// assert_eq!(duration_value::value("q"), Some(0.25));
+/// assert_eq!(duration_value::value("zz"), None);
 /// ```
-pub fn value(name: &str) -> f64 {
-    get(name).map_or(0., |d| d.value)
+pub fn value(name: &str) -> Option<f64> {
+    get(name).map(|d| d.value)
 }
 
 /// Get the exact `(numerator, denominator)` fraction of a duration.
 ///
-/// Returns `(0., 0.)` for an unknown duration.
+/// Returns `None` for an unknown duration.
 ///
 /// ```rust
 /// use tonal_rs::duration_value;
-/// assert_eq!(duration_value::fraction("q"), (1.0, 4.0));
-/// assert_eq!(duration_value::fraction("zz"), (0.0, 0.0));
+/// assert_eq!(duration_value::fraction("q"), Some((1.0, 4.0)));
+/// assert_eq!(duration_value::fraction("zz"), None);
 /// ```
-pub fn fraction(name: &str) -> Fraction {
-    get(name).map_or((0., 0.), |d| d.fraction)
+pub fn fraction(name: &str) -> Option<Fraction> {
+    get(name).map(|d| d.fraction)
 }
 
 fn calc_dots(fraction: Fraction, dots: usize) -> Fraction {
@@ -232,7 +232,8 @@ mod tests {
 
     #[test]
     fn test_value() {
-        let map = |names: &[&str]| -> Vec<f64> { names.iter().map(|n| value(n)).collect() };
+        let map =
+            |names: &[&str]| -> Vec<f64> { names.iter().map(|n| value(n).unwrap()).collect() };
         assert_eq!(map(&["dl", "dl.", "dl..", "dl..."]), [8., 12., 14., 15.]);
         assert_eq!(map(&["l", "l.", "l..", "l..."]), [4., 6., 7., 7.5]);
         assert_eq!(
@@ -245,9 +246,11 @@ mod tests {
     fn test_fraction() {
         let fr: Vec<Fraction> = ["w", "w.", "w..", "w..."]
             .iter()
-            .map(|n| fraction(n))
+            .map(|n| fraction(n).unwrap())
             .collect();
         assert_eq!(fr, [(1., 1.), (3., 2.), (7., 4.), (15., 8.)]);
+        assert_eq!(fraction("zz"), None);
+        assert_eq!(value("zz"), None);
     }
 
     #[test]

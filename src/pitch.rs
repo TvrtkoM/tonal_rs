@@ -35,11 +35,13 @@ pub trait Named {
     fn name(&self) -> Cow<'_, str>;
 }
 
-/// The direction of an interval: ascending or descending.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// The direction of an interval: ascending or descending. The default is
+/// ascending.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(i8)]
 pub enum Direction {
     /// Ascending (`+1`).
+    #[default]
     Up = 1,
     /// Descending (`-1`).
     Down = -1,
@@ -111,35 +113,28 @@ pub struct PitchParts {
 /// direction.
 ///
 /// ```rust
-/// use tonal_rs::pitch;
+/// use tonal_rs::pitch::{self, Direction};
 /// // C4, measured relative to C0
-/// assert_eq!(pitch::semitones(0, 0, 4, None), 48);
+/// assert_eq!(pitch::semitones(0, 0, 4, Direction::Up), 48);
 /// ```
-pub fn semitones(step: usize, alt: i32, oct: i32, dir: Option<Direction>) -> i32 {
-    let dir_val = dir.map_or(1, |d| d as i32);
-    dir_val * (STEPS[step] + alt + 12 * oct)
+pub fn semitones(step: usize, alt: i32, oct: i32, dir: Direction) -> i32 {
+    (dir as i32) * (STEPS[step] + alt + 12 * oct)
 }
 
 /// The chroma (0–11) for the given step, alteration and direction.
 ///
 /// ```rust
-/// use tonal_rs::pitch;
-/// assert_eq!(pitch::chroma(0, 0, None), 0); // C
-/// assert_eq!(pitch::chroma(0, 1, None), 1); // C#
+/// use tonal_rs::pitch::{self, Direction};
+/// assert_eq!(pitch::chroma(0, 0, Direction::Up), 0); // C
+/// assert_eq!(pitch::chroma(0, 1, Direction::Up), 1); // C#
 /// ```
-pub fn chroma(step: usize, alt: i32, dir: Option<Direction>) -> i32 {
-    let dir_val = dir.map_or(1, |d| d as i32);
-    (dir_val * (STEPS[step] + alt)).rem_euclid(12)
+pub fn chroma(step: usize, alt: i32, dir: Direction) -> i32 {
+    ((dir as i32) * (STEPS[step] + alt)).rem_euclid(12)
 }
 
 /// Convert step/alteration/octave/direction into [`PitchCoordinates`].
-pub fn coordinates(
-    step: usize,
-    alt: i32,
-    oct: Option<i32>,
-    dir: Option<Direction>,
-) -> PitchCoordinates {
-    let dir_val = dir.map_or(1, |d| d as i32);
+pub fn coordinates(step: usize, alt: i32, oct: Option<i32>, dir: Direction) -> PitchCoordinates {
+    let dir_val = dir as i32;
     // adding 7 fifths to a note makes it a sharp
     let f = FIFTHS[step] + 7 * alt;
 
@@ -159,13 +154,18 @@ pub fn coordinates(
 impl Pitch {
     /// The chroma (pitch class as a number 0–11).
     pub fn chroma(&self) -> i32 {
-        chroma(self.step, self.alt, None)
+        chroma(self.step, self.alt, Direction::Up)
     }
 
     /// The height in semitones. For pitch classes without octave this is a
     /// large negative value used only for ordering.
     pub fn height(&self) -> i32 {
-        semitones(self.step, self.alt, self.oct.unwrap_or(-100), self.dir)
+        semitones(
+            self.step,
+            self.alt,
+            self.oct.unwrap_or(-100),
+            self.dir.unwrap_or_default(),
+        )
     }
 
     /// The MIDI number, or `None` if the pitch has no octave or falls outside
@@ -183,7 +183,7 @@ impl Pitch {
             oct,
             dir,
         } = *self;
-        coordinates(step, alt, oct, dir)
+        coordinates(step, alt, oct, dir.unwrap_or_default())
     }
 
     /// The diatonic step, `0` (C) to `6` (B).

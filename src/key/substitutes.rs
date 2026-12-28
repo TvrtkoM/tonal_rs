@@ -2,7 +2,8 @@
 //! a chord in a key.
 
 use crate::chord::{
-    SubstituteKind, SubstitutesOptions, get as get_chord, substitutes as chord_substitutes,
+    SubstituteKind, SubstitutesOptions, SupertonicQuality, get as get_chord,
+    substitutes as chord_substitutes,
 };
 use crate::note::transpose;
 use crate::pitch_note::note;
@@ -119,10 +120,10 @@ pub struct KeySubstitutesOptions {
     /// Only these kinds, like `Some(vec![KeySubstituteKind::Diatonic])`.
     /// `None` (the default) means every kind; `Some(vec![])` means none.
     pub kinds: Option<Vec<KeySubstituteKind>>,
-    /// The related ii is an m7b5. By default (`None`), when the dominant's
-    /// target (a 4th up) is a minor chord of the key, or the dominant has a
-    /// b9.
-    pub minor: Option<bool>,
+    /// The quality of the related ii. Default [`SupertonicQuality::Auto`]: an
+    /// m7b5 when the dominant's target (a 4th up) is a minor chord of the
+    /// key, or the dominant has a b9.
+    pub supertonic: SupertonicQuality,
 }
 
 // The same pitch classes (a chord's `chroma` is its type's, from the root)
@@ -237,13 +238,13 @@ pub(super) fn key_substitutes(
     let wants = |kind: KeySubstituteKind| kinds.is_none_or(|kinds| kinds.contains(&kind));
 
     // the related ii is minor when the dominant's target is a minor chord
-    let mut minor = options.minor;
-    if minor.is_none() {
+    let mut supertonic = options.supertonic;
+    if supertonic == SupertonicQuality::Auto {
         let target = note(&transpose(parsed.root.as_str(), "4P")).map_or(String::new(), |n| n.pc);
         if let Some(i) = forms.scale.iter().position(|n| *n == target)
             && forms.triads[i] == "m"
         {
-            minor = Some(true);
+            supertonic = SupertonicQuality::HalfDiminished;
         }
     }
     // the chord's own kinds among those asked for
@@ -261,7 +262,7 @@ pub(super) fn key_substitutes(
         SubstitutesOptions {
             next: options.next.clone(),
             kinds: chord_kinds,
-            minor,
+            supertonic,
         },
     )
     .into_iter()
@@ -478,7 +479,7 @@ mod tests {
             }]
         );
         let major = KeySubstitutesOptions {
-            minor: Some(false),
+            supertonic: SupertonicQuality::Minor7,
             ..related_two()
         };
         assert_eq!(substitutes("C major", "E7", major)[0].chords, ["Bm7", "E7"]);

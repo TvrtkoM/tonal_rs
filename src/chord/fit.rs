@@ -121,9 +121,7 @@ mod tests {
         assert_eq!(fit_degree_in("3", &[], &[], None), "");
     }
 
-    use crate::chord::{
-        FitKeep, FitOptions, degree_of, fit_degree, fit_note, formula, note_of, tensions,
-    };
+    use crate::chord::{FitOptions, degree_of, fit_degree, fit_note, formula, note_of, tensions};
     use crate::pitch_note::note;
 
     // source degree × target chord type
@@ -164,7 +162,7 @@ b7   7      b7     b7     b7     bb7    b7     b7     7      7      7      b7   
 
     fn keep() -> FitOptions {
         FitOptions {
-            keep: Some(FitKeep::NonChord),
+            keep_non_chord: true,
             ..Default::default()
         }
     }

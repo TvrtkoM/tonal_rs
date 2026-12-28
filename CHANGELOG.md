@@ -120,9 +120,16 @@ the next major version.
   `DetectOptions { assume_perfect_fifth: true, ..Default::default() }`, and clone it to reuse
   it.
 - **Breaking** `roman_numeral::tokenize` returns the 5-tuple `(name, acc, roman, chord_type, of)`
-  (was a 4-tuple without `of`): take the fifth element too, or ignore it with `_`.
-- **Breaking** `roman_numeral::RomanNumeralParts` gains `pub of: &str`, the degree an applied
-  chord is built on: a struct literal or an exhaustive pattern of it needs the field (or `..`).
+  (was a 4-tuple without `of`): take the fifth element too, or ignore it with `_`. `of` is an
+  `Option<String>`, `None` when the numeral isn't applied (`"V7"`); the other four stay
+  `String`s.
+- **Breaking** `roman_numeral::tokenize_applied` (deprecated) returns the same tuple as
+  `tokenize`: its fifth element `of` is an `Option<String>` (was a `String`, `""` when the numeral
+  isn't applied).
+- **Breaking** `roman_numeral::RomanNumeralParts` gains `pub of: Option<&str>`, the degree an
+  applied chord is built on, `None` when the numeral isn't applied: a struct literal or an
+  exhaustive pattern of it needs the field (or `..`). `RomanNumeral::of()` returns
+  `Option<&str>` the same way.
 - **Breaking** `progression::from_roman_numerals` makes a lowercase numeral a minor chord:
   `ii` is `Dm` (was `D`), `ii7` is `Dm7` (was `D7`), `iimaj7` is `DmMaj7` (was `Dmaj7`), `i/Eb`
   is `Cm/Eb` (was `C/Eb`), and in Eb `I V7/ii ii V7 I` is `Eb C7 Fm Bb7 Eb` (was `... F ...`). A
@@ -142,7 +149,7 @@ the next major version.
   `C## major`).
 - **Breaking** `scale::chords` names the stacked chords with the chord types and the
   `chord_detect::detect` of tonal 6.18, which prefers the type that spells the notes:
-  `C melodic minor` with `size: Some(4)` is `CmMaj7 Dm7 Ebmaj7#5 F7 G7 Am7b5 Bm7b5` (was
+  `C melodic minor` with `size: 4` is `CmMaj7 Dm7 Ebmaj7#5 F7 G7 Am7b5 Bm7b5` (was
   `"" Dm7 EbM7b6 ...`), `C harmonic minor` starts `CmMaj7 Dm7b5 Ebmaj7#5` (was `"" Dm7b5
   EbM7b6`), `C harmonic major` is `Cmaj7 Dm7b5 Em7 FmMaj7 G7 Abmaj7#5 Bdim7` (was `... ""
   ... AbM7b6 ...`), and the fourths `D G C F` are `Dquartal` (was `D4`).
@@ -157,14 +164,15 @@ the next major version.
   "E4"])` is `C B# E` (was `C B# C E`).
 - **Breaking** `key::major_key` and `key::minor_key`: `secondary_dominant_supertonics` holds the
   m7b5 before a minor or diminished target and the m7 before a major one (it was the other way
-  round): C major is `"" Em7b5 F#m7b5 Gm7 Am7 Bm7b5 ""` (was `"" Em7 F#m7 Gm7b5 Am7b5 Bm7 ""`).
+  round): C major is `- Em7b5 F#m7b5 Gm7 Am7 Bm7b5 -` (was `- Em7 F#m7 Gm7b5 Am7b5 Bm7 -`;
+  `-` is a degree without a chord, `None`).
 - **Breaking** `key::major_key` and `key::minor_key`: `substitute_dominants` are spelled as
   `chord::tritone_substitute` spells them, without double flats or `Cb`/`Fb` roots: Eb major is
-  `"" Gb7 Ab7 A7 B7 Db7 ""` (was `"" Gb7 Ab7 Bbb7 Cb7 Db7 ""`).
+  `- Gb7 Ab7 A7 B7 Db7 -` (was `- Gb7 Ab7 Bbb7 Cb7 Db7 -`).
 - **Breaking** `key::major_key` and `key::minor_key`: `substitute_dominant_supertonics` is always
-  an m7, on the root a 5th above the new substitute dominant: C major is `"" Bbm7 Cm7 Dbm7 Ebm7
-  Fm7 ""` (was `"" Bbm7 Cm7 Dbm7b5 Ebm7b5 Fm7 ""`), Eb major is `"" Dbm7 Ebm7 Em7 F#m7 Abm7 ""`
-  (was `"" Dbm7 Ebm7 Fbm7b5 Gbm7b5 Abm7 ""`).
+  an m7, on the root a 5th above the new substitute dominant: C major is `- Bbm7 Cm7 Dbm7 Ebm7
+  Fm7 -` (was `- Bbm7 Cm7 Dbm7b5 Ebm7b5 Fm7 -`), Eb major is `- Dbm7 Ebm7 Em7 F#m7 Abm7 -`
+  (was `- Dbm7 Ebm7 Fbm7b5 Gbm7b5 Abm7 -`).
 - **Breaking** `key::major_key_chords` and `key::minor_key_chords` follow these supertonics and
   substitute dominants: in C, `Em7` is `T` only (was also `ii/II`), `Am7` is `T` and `ii/V`, and
   the `ii/` chords are `Em7b5 F#m7b5 Gm7 Am7 Bm7b5` (were `Em7 F#m7 Gm7b5 Am7b5 Bm7`).
@@ -175,8 +183,8 @@ the next major version.
   does, in lowercase with the chord type without its leading `m`: `ii7`, `ii9`, `ii7b5`, `iMaj7`,
   `iii`, `iv7`, `iv6`, `v7` (were `iim7`, `iim9`, `iih`, `imM7`, `iiim`, `ivm7`, `ivm6`, `vm7`).
   `pivot_chords("C", "G", ..)` is `C: I IV`, `Em: iii vi`, `G: V I`, `Am: vi ii`.
-- **Breaking** `rhythm_pattern::euclid(steps, 0)` is all rests: `euclid(4, 0)` is `[0, 0, 0, 0]`
-  (was `[1, 0, 0, 0]`).
+- **Breaking** `rhythm_pattern::euclid(steps, 0)` is all rests: `euclid(4, 0)` is `[false, false,
+  false, false]` (was `[true, false, false, false]`).
 - **Breaking** A time signature with a lower number that is a power of two of at least 8 and an
   upper number divisible by 3 is compound: `time_signature::get("6/16")`, `"9/16"`, `"12/16"` and
   `"6/32"` are `Compound` (were `Irregular`). Only a lower number of 8 was compound.
@@ -189,6 +197,69 @@ the next major version.
 - **Breaking** `voicing::search` takes a `voicing::VoicingOptions` and returns every voicing that
   fits by rules, best first, as `voicing::search_with` does: the dictionary form `search(chord,
   range, dictionary)` is removed. Use `search(chord, VoicingOptions { range, .. })`.
+- **Breaking** `pcset::num` and `IntoPcset::pcset_num` return `Option<i32>`: `None` for an invalid
+  set (was `0`, which is also the empty set's number). `pcset::chroma` returns `Option<String>`:
+  `None` for an invalid set (was `"000000000000"`, which is also the empty set's chroma). Write
+  `num(set) == Some(0)` to test for the empty set.
+- **Breaking** `voice_leading::get` returns `Option<VoiceLeadingMapping>`, `None` when no voice
+  leading can be computed (was a mapping with `distance: None` and no moves), and
+  `VoiceLeadingMapping::distance` is an `f64`: write `get(..).map(|m| m.distance)`, or use
+  `voice_leading::distance`.
+- **Breaking** `voicing::VoicingOptions::range` and `bass_range` are `NoteRange`, not
+  `Option<NoteRange>`, and default to `("C3", "C5")` and `("C2", "C3")`: write `range:
+  ("C3".into(), "C6".into())` instead of `range: Some(..)`, and drop the field to keep the
+  default.
+- **Breaking** `scale::ScaleChordsOptions::size` and `step` are `u32` (default 3 and 2), not
+  `Option<u32>`: write `size: 4` instead of `size: Some(4)`.
+- **Breaking** `midi::ToNoteNameOptions::pitch_class` and `sharps` are `bool` (default `false`),
+  and `midi::midi_to_note_name` and `range::chromatic` take `ToNoteNameOptions` by value: write
+  `ToNoteNameOptions { sharps: true, ..Default::default() }` instead of `Some(ToNoteNameOptions {
+  sharps: Some(true), pitch_class: None })`, and `Default::default()` instead of `None`.
+- **Breaking** `scale::approaches` returns `Option<ApproachNotes>`, `None` for an invalid target
+  or one without octave (was `ApproachNotes::default()`), and `ApproachNotes::scale_below`,
+  `scale_above` and `enclosure` are `Option<String>` / `Option<Vec<String>>`, `None` when there is
+  no scale (were empty). `ApproachNotes` no longer implements `Default`.
+- **Breaking** `key::KeyScaleParts::secondary_dominants`, `secondary_dominant_supertonics`,
+  `substitute_dominants` and `substitute_dominant_supertonics` are `&[Option<String>]`, `None` for
+  a degree without a chord (was `""`), and `chords_harmonic_function` is
+  `&[Option<key::HarmonicFunction>]`, `None` where the degree has none (was `""`; the others were
+  `"T"`, `"SD"` and `"D"`).
+- **Breaking** `key::ChordReading::scale` and `target` are `Option<String>`, `None` when the
+  reading has none (was `""`): write `reading.scale.as_deref() == Some("C major")`.
+- **Breaking** `scale::ScaleChord::symbol` is an `Option<String>`, `None` when no chord type has
+  the notes (was `""`).
+- **Breaking** `chord::FitOptions::keep` and `chord::FitKeep` are removed: write `FitOptions {
+  keep_non_chord: true, .. }` instead of `FitOptions { keep: Some(FitKeep::NonChord), .. }`.
+- **Breaking** `scale::RankOptions::types` and `scale::ScaleChordsOptions::types` are
+  `Option<Vec<String>>`: `None` means the default set (the common scale types, or every chord
+  type), and `Some(vec![])` means no type and gives an empty result (it was the default set).
+  Write `types: Some(vec!["major".into()])` instead of `types: vec!["major".into()]`, and `types:
+  None` instead of `types: vec![]`.
+- **Breaking** `chord::ChordParts::tonic`, `root` and `bass`, and `scale::ScaleParts::tonic`, are
+  `Option<&str>`, `None` when the chord or scale has none (was `""`).
+- **Breaking** `duration_value::value` returns `Option<f64>` and `duration_value::fraction`
+  returns `Option<Fraction>`, `None` for an unknown duration (was `0.0` and `(0.0, 0.0)`).
+- **Breaking** `voice_leading::VoiceLeadingPath::voicings` is a `Vec<Option<Vec<String>>>`, `None`
+  for a chord without candidates (was an empty `Vec`). Its `steps` entry for that chord is still
+  `0.0`.
+- **Breaking** `voicing::VoicingAnalysis::degrees` is an `Option<Vec<Option<String>>>`: `None`
+  without a chord (was empty), and an entry is `None` where the chord gives no degree (was `""`).
+- **Breaking** `note::names` takes the notes as a slice, not an `Option`: write `names(&["fx",
+  "bb"])` instead of `names(Some(&["fx", "bb"][..]))`, and `note::natural_names()` instead of
+  `names::<&str>(None)`. `note::sorted_names` takes the comparator, not an `Option`: write
+  `sorted_names(&notes, note::ascending)` instead of `sorted_names(&notes, None)`.
+- **Breaking** `chord::SubstitutesOptions::minor` and `key::KeySubstitutesOptions::minor` are
+  replaced by `supertonic`, a `chord::SupertonicQuality` (`Auto`, the default, `Minor7` or
+  `HalfDiminished`; also exported from `key`): write `supertonic:
+  SupertonicQuality::HalfDiminished` instead of `minor: Some(true)`, `Minor7` instead of `minor:
+  Some(false)`, and drop the field instead of `minor: None`.
+- **Breaking** `pitch::semitones`, `pitch::chroma` and `pitch::coordinates` take a `Direction`,
+  not an `Option<Direction>`: pass `Direction::Up` where you passed `None`. `Direction` implements
+  `Default` (`Up`).
+- **Breaking** `rhythm_pattern::RhythmPattern` is a `Vec<bool>` (`true` is an onset), not a
+  `Vec<u8>` of `0` and `1`, and the functions that take a pattern take a `&[bool]`: write `[true,
+  false, false, true]` instead of `[1, 0, 0, 1]`. A pattern can't hold other values any more, so
+  the functions no longer return an empty value for them (`to_onsets(&[1, 2])` was empty).
 
 ### Deprecated
 

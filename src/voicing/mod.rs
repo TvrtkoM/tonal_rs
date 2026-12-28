@@ -162,8 +162,10 @@ pub struct VoicingAnalysis {
     /// The first named spacing that fits (block, close, open, drop2, drop3,
     /// drop24, spread), if any. It is never [`VoicingSpacing::Steps`].
     pub spacing: Option<VoicingSpacing>,
-    /// With a chord: the chord degree of each note, from the bottom.
-    pub degrees: Vec<String>,
+    /// With a chord: the chord degree of each note, from the bottom. An entry
+    /// is `None` when the chord gives no degree (an invalid chord symbol, or a
+    /// chord without tonic). The whole field is `None` without a chord.
+    pub degrees: Option<Vec<Option<String>>>,
 }
 
 /// How many voices a voicing has: a number, or a range for each voice from
@@ -341,22 +343,23 @@ pub struct VoicingOptions {
     pub bass: VoicingBass,
     /// The range of the voices (all of them with [`VoicingBass::None`]).
     /// Default `("C3", "C5")`.
-    pub range: Option<NoteRange>,
+    pub range: NoteRange,
     /// The range of the bass part, with [`VoicingBass::Root`]. Default
     /// `("C2", "C3")`.
-    pub bass_range: Option<NoteRange>,
+    pub bass_range: NoteRange,
     /// A fixed top note (a melody note) or a range for the top note.
     pub top: Option<Top>,
     /// Exactly these chord degrees, like `["3", "7", "9"]`. A plain number is
     /// the chord's own degree with that number (`"3"` is the b3 of a minor
     /// chord).
     pub degrees: Option<Vec<String>>,
-    /// A note to place the voicing against, without context.
+    /// A note to place the voicing against, without context. `Some("")` is
+    /// the same as `None`.
     pub anchor: Option<String>,
     /// With `anchor`: how to place the voicing against it. Default
     /// [`AnchorMode::Below`].
     pub mode: AnchorMode,
-    /// The voicing before, to lead from.
+    /// The voicing before, to lead from. `Some(vec![])` is the same as `None`.
     pub previous: Option<Vec<String>>,
     /// How to measure the voice leading from `previous`. Default
     /// [`VoiceLeadingMetric::L1`].
@@ -374,19 +377,23 @@ pub struct VoicingOptions {
 }
 
 impl Default for VoicingOptions {
-    /// Every option unset, except `low_intervals`, which is `true`.
+    /// Every option unset, except `low_intervals`, which is `true`, `range`,
+    /// which is `("C3", "C5")`, and `bass_range`, which is `("C2", "C3")`.
     ///
     /// ```rust
     /// use tonal_rs::voicing::VoicingOptions;
-    /// assert!(VoicingOptions::default().low_intervals);
+    /// let options = VoicingOptions::default();
+    /// assert!(options.low_intervals);
+    /// assert_eq!(options.range, ("C3".to_string(), "C5".to_string()));
+    /// assert_eq!(options.bass_range, ("C2".to_string(), "C3".to_string()));
     /// ```
     fn default() -> Self {
         Self {
             voices: None,
             extensions: None,
             bass: VoicingBass::default(),
-            range: None,
-            bass_range: None,
+            range: note_range(DEFAULT_VOICING_RANGE),
+            bass_range: note_range(DEFAULT_BASS_RANGE),
             top: None,
             degrees: None,
             anchor: None,
@@ -450,15 +457,11 @@ fn rank_voicings(chord: &str, options: VoicingOptions) -> Vec<(Vec<String>, f64)
         return vec![];
     };
     let place = place::PlaceOptions {
-        range: options
-            .range
-            .unwrap_or_else(|| note_range(DEFAULT_VOICING_RANGE)),
+        range: options.range,
         ranges,
         top: options.top.clone(),
         bass: options.bass,
-        bass_range: options
-            .bass_range
-            .unwrap_or_else(|| note_range(DEFAULT_BASS_RANGE)),
+        bass_range: options.bass_range,
         bass_note: Some(bass_note),
         root_chroma,
         family: info.family.clone(),
@@ -767,8 +770,8 @@ mod tests {
         notes.iter().map(|n| midi(n)).collect()
     }
 
-    fn range(low: &str, high: &str) -> Option<NoteRange> {
-        Some((low.to_string(), high.to_string()))
+    fn range(low: &str, high: &str) -> NoteRange {
+        (low.to_string(), high.to_string())
     }
 
     fn voices(n: u32) -> Option<Voices> {

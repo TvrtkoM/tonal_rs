@@ -69,8 +69,8 @@ pub struct ScaleParts<'a> {
     pub intervals: &'a [String],
     /// Alternative type names.
     pub aliases: &'a [String],
-    /// The tonic note, or empty if the scale has no tonic.
-    pub tonic: &'a str,
+    /// The tonic note, or `None` if the scale has no tonic.
+    pub tonic: Option<&'a str>,
     /// The scale-type name, e.g. `"major"`.
     pub kind: &'a str,
     /// The scale notes (empty when there is no tonic).
@@ -87,7 +87,7 @@ impl Scale {
             normalized: self.normalized,
             intervals: self.intervals,
             aliases: self.aliases,
-            tonic: &self.tonic,
+            tonic: Some(self.tonic.as_str()).filter(|t| !t.is_empty()),
             kind: &self.kind,
             notes: &self.notes,
         }
@@ -296,7 +296,10 @@ pub struct ScaleDetectOptions {
 /// assert_eq!(found[0], "C major");
 /// ```
 pub fn detect(notes: &[&str], options: ScaleDetectOptions) -> Vec<String> {
-    let notes_chroma = chroma(notes);
+    // A list of notes always has a chroma, so this only guards the type.
+    let Some(notes_chroma) = chroma(notes) else {
+        return Vec::new();
+    };
     let tonic = if let Some(t) = options.tonic {
         t.as_str().into_note()
     } else if !notes.is_empty() {
@@ -702,7 +705,10 @@ pub fn outside_notes(scale: &[&str], chord: &[&str]) -> Vec<String> {
 
 fn outside_of<A: AsRef<str>, B: AsRef<str>>(scale: &[A], chord: &[B]) -> Vec<String> {
     let scale: Vec<&str> = scale.iter().map(|n| n.as_ref()).collect();
-    let in_scale = chroma(&scale[..]).into_bytes();
+    // A list of notes always has a chroma, so this only guards the type.
+    let Some(in_scale) = chroma(&scale[..]).map(String::into_bytes) else {
+        return Vec::new();
+    };
     if !in_scale.contains(&b'1') {
         return Vec::new();
     }
@@ -861,7 +867,7 @@ pub fn nearest(scale: &str, note: &str) -> String {
 /// use tonal_rs::scale::{self, ScaleChord};
 /// assert_eq!(
 ///     scale::chords("C major", Default::default())[1],
-///     ScaleChord { degree: 2, notes: vec!["D".into(), "F".into(), "A".into()], symbol: "Dm".into() },
+///     ScaleChord { degree: 2, notes: vec!["D".into(), "F".into(), "A".into()], symbol: Some("Dm".into()) },
 /// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -870,8 +876,8 @@ pub struct ScaleChord {
     pub degree: u32,
     /// The notes, with octaves if the scale tonic has one.
     pub notes: Vec<String>,
-    /// The chord symbol, or empty when no chord type has these notes.
-    pub symbol: String,
+    /// The chord symbol, or `None` when no chord type has these notes.
+    pub symbol: Option<String>,
 }
 
 /// The order of the chords on each degree with [`ScaleChordsOptions::all`].
@@ -880,7 +886,7 @@ pub struct ScaleChord {
 /// use tonal_rs::scale::{self, ScaleChordOrder, ScaleChordsOptions};
 /// let first = |order| {
 ///     let all = ScaleChordsOptions { all: true, order, ..Default::default() };
-///     scale::chords("C major", all)[0].symbol.clone()
+///     scale::chords("C major", all)[0].symbol.clone().unwrap()
 /// };
 /// assert_eq!(first(ScaleChordOrder::Common), "C");
 /// assert_eq!(first(ScaleChordOrder::Dictionary), "C5");
@@ -910,25 +916,45 @@ impl std::fmt::Display for ScaleChordOrder {
 ///
 /// ```rust
 /// use tonal_rs::scale::{self, ScaleChordsOptions};
-/// let sevenths = ScaleChordsOptions { size: Some(4), ..Default::default() };
-/// assert_eq!(scale::chords("C major", sevenths)[4].symbol, "G7");
+/// let sevenths = ScaleChordsOptions { size: 4, ..Default::default() };
+/// assert_eq!(scale::chords("C major", sevenths)[4].symbol.as_deref(), Some("G7"));
 /// ```
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ScaleChordsOptions {
-    /// Notes per chord: 3 (triads) when `None`.
-    pub size: Option<u32>,
-    /// Scale steps between chord notes: 2 (thirds) when `None`, 3 for
-    /// fourths, 1 for seconds.
-    pub step: Option<u32>,
+    /// Notes per chord. Default 3 (triads).
+    pub size: u32,
+    /// Scale steps between chord notes. Default 2 (thirds), 3 for fourths, 1
+    /// for seconds.
+    pub step: u32,
     /// Every chord type whose notes are in the scale, on each degree,
     /// instead of one stacked chord per degree (`size` and `step` don't
     /// apply).
     pub all: bool,
     /// With `all`: only these chord types (names or symbols, like `"M"` or
-    /// `"m7"`). Empty means every chord type.
-    pub types: Vec<String>,
+    /// `"m7"`). `None` means every chord type; `Some(vec![])` means none.
+    pub types: Option<Vec<String>>,
     /// With `all`: the order of each degree's chords.
     pub order: ScaleChordOrder,
+}
+
+impl Default for ScaleChordsOptions {
+    /// Triads stacked in thirds (`size` 3, `step` 2), every other option unset.
+    ///
+    /// ```rust
+    /// use tonal_rs::scale::ScaleChordsOptions;
+    /// let options = ScaleChordsOptions::default();
+    /// assert_eq!((options.size, options.step), (3, 2));
+    /// assert!(!options.all);
+    /// ```
+    fn default() -> Self {
+        Self {
+            size: 3,
+            step: 2,
+            all: false,
+            types: None,
+            order: ScaleChordOrder::default(),
+        }
+    }
 }
 
 /// Get the chord built on each degree of a scale, by stacking scale notes.
@@ -938,7 +964,7 @@ pub struct ScaleChordsOptions {
 /// is `Ebmaj7#5`, not `EbM7b6`). When no type spells them, it is a type with
 /// the same notes over the same root, which can spell a note differently: the
 /// diminished scale's Eb Gb A is `Ebdim`. A major triad is written without
-/// quality (`C`). When no chord type has the notes, the symbol is empty. A
+/// quality (`C`). When no chord type has the notes, the symbol is `None`. A
 /// scale without tonic gives an empty vector, as does a `size` or `step` of
 /// 0.
 ///
@@ -954,26 +980,26 @@ pub struct ScaleChordsOptions {
 /// use tonal_rs::scale::{self, ScaleChordsOptions};
 /// let symbols: Vec<String> = scale::chords("C major", Default::default())
 ///     .into_iter()
-///     .map(|c| c.symbol)
+///     .filter_map(|c| c.symbol)
 ///     .collect();
 /// assert_eq!(symbols, ["C", "Dm", "Em", "F", "G", "Am", "Bdim"]);
 ///
-/// let sevenths = scale::chords("C major", ScaleChordsOptions { size: Some(4), ..Default::default() });
+/// let sevenths = scale::chords("C major", ScaleChordsOptions { size: 4, ..Default::default() });
 /// assert_eq!(sevenths[6].degree, 7);
 /// assert_eq!(sevenths[6].notes, ["B", "D", "F", "A"]);
-/// assert_eq!(sevenths[6].symbol, "Bm7b5");
+/// assert_eq!(sevenths[6].symbol.as_deref(), Some("Bm7b5"));
 ///
 /// assert_eq!(scale::chords("C4 major", Default::default())[4].notes, ["G4", "B4", "D5"]);
 ///
-/// let fourths = ScaleChordsOptions { size: Some(4), step: Some(3), ..Default::default() };
+/// let fourths = ScaleChordsOptions { size: 4, step: 3, ..Default::default() };
 /// assert_eq!(scale::chords("C major", fourths)[1].notes, ["D", "G", "C", "F"]);
 ///
 /// let key = ScaleChordsOptions {
 ///     all: true,
-///     types: ["M", "m", "7", "m7", "maj7"].map(String::from).to_vec(),
+///     types: Some(["M", "m", "7", "m7", "maj7"].map(String::from).to_vec()),
 ///     ..Default::default()
 /// };
-/// let symbols: Vec<String> = scale::chords("B minor", key).into_iter().map(|c| c.symbol).collect();
+/// let symbols: Vec<String> = scale::chords("B minor", key).into_iter().filter_map(|c| c.symbol).collect();
 /// assert_eq!(
 ///     symbols,
 ///     ["Bm", "Bm7", "D", "Dmaj7", "Em", "Em7", "F#m", "F#m7", "G", "Gmaj7", "A", "A7"],
@@ -983,7 +1009,7 @@ pub struct ScaleChordsOptions {
 /// let on_seventh: Vec<String> = scale::chords("C major", all)
 ///     .into_iter()
 ///     .filter(|c| c.degree == 7)
-///     .map(|c| c.symbol)
+///     .filter_map(|c| c.symbol)
 ///     .collect();
 /// assert_eq!(
 ///     on_seventh,
@@ -1000,11 +1026,7 @@ pub fn chords(scale: &str, options: ScaleChordsOptions) -> Vec<ScaleChord> {
     if options.all {
         return all_chords(&s, &options);
     }
-    let size = options.size.unwrap_or(3);
-    let (Ok(size), Ok(step)) = (
-        i32::try_from(size),
-        i32::try_from(options.step.unwrap_or(2)),
-    ) else {
+    let (Ok(size), Ok(step)) = (i32::try_from(options.size), i32::try_from(options.step)) else {
         return Vec::new();
     };
     if size == 0 || step == 0 {
@@ -1035,14 +1057,9 @@ pub fn chords(scale: &str, options: ScaleChordsOptions) -> Vec<ScaleChord> {
 
 // Every chord type whose notes are in the scale, on each degree.
 fn all_chords(scale: &Scale, options: &ScaleChordsOptions) -> Vec<ScaleChord> {
-    let types: Vec<&ChordType> = if options.types.is_empty() {
-        chord_types().iter().collect()
-    } else {
-        options
-            .types
-            .iter()
-            .filter_map(|t| get_chord_type(t))
-            .collect()
+    let types: Vec<&ChordType> = match &options.types {
+        None => chord_types().iter().collect(),
+        Some(names) => names.iter().filter_map(|t| get_chord_type(t)).collect(),
     };
     let common = options.order == ScaleChordOrder::Common;
     let roots: Vec<Note> = scale
@@ -1089,7 +1106,7 @@ fn all_chords(scale: &Scale, options: &ScaleChordsOptions) -> Vec<ScaleChord> {
             let chord = ScaleChord {
                 degree: index as u32 + 1,
                 notes,
-                symbol,
+                symbol: Some(symbol),
             };
             found.push((chord, kind.complexity(), shape, at));
         }
@@ -1103,26 +1120,21 @@ fn all_chords(scale: &Scale, options: &ScaleChordsOptions) -> Vec<ScaleChord> {
 
 // The name of the notes over their first note, without the "M" of a major
 // triad.
-fn chord_symbol(notes: &[String]) -> String {
-    let Some(root) = notes.first().and_then(|n| n.as_str().into_note()) else {
-        return String::new();
-    };
+fn chord_symbol(notes: &[String]) -> Option<String> {
+    let root = notes.first().and_then(|n| n.as_str().into_note())?;
     let names: Vec<&str> = notes.iter().map(|n| n.as_str()).collect();
     let options = DetectOptions {
         missing_fifth: false,
         ..Default::default()
     };
-    let Some(symbol) = detect_chord(&names, options)
+    let symbol = detect_chord(&names, options)
         .into_iter()
-        .find(|name| !name.contains('/'))
-    else {
-        return String::new();
-    };
+        .find(|name| !name.contains('/'))?;
     let kind = symbol.strip_prefix(root.pc.as_str()).unwrap_or_default();
     if get_chord_type(kind).is_some_and(|t| t.name == "major") {
-        root.pc
+        Some(root.pc)
     } else {
-        symbol
+        Some(symbol)
     }
 }
 
@@ -1130,26 +1142,27 @@ fn chord_symbol(notes: &[String]) -> String {
 ///
 /// ```rust
 /// use tonal_rs::scale;
-/// let a = scale::approaches("C major", "E3");
+/// let a = scale::approaches("C major", "E3").unwrap();
 /// assert_eq!(a.double_below, ["D3", "D#3"]);
 /// assert_eq!(a.chromatic_enclosure, ["F3", "D#3"]);
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApproachNotes {
     /// A half step below: the leading tone.
     pub below: String,
     /// A half step above.
     pub above: String,
-    /// The nearest scale note below the target.
-    pub scale_below: String,
-    /// The nearest scale note above the target.
-    pub scale_above: String,
+    /// The nearest scale note below the target, or `None` without a scale.
+    pub scale_below: Option<String>,
+    /// The nearest scale note above the target, or `None` without a scale.
+    pub scale_above: Option<String>,
     /// The target's fifth, a fourth below it.
     pub dominant_below: String,
     /// The target's fifth, a fifth above it.
     pub dominant_above: String,
-    /// The scale note above, then the half step below.
-    pub enclosure: Vec<String>,
+    /// The scale note above, then the half step below, or `None` without a
+    /// scale.
+    pub enclosure: Option<Vec<String>>,
     /// The half step above, then the half step below.
     pub chromatic_enclosure: Vec<String>,
     /// Two half steps up to the target: a whole step below, then a half step
@@ -1184,30 +1197,28 @@ fn approach_note(target: &str, interval: &str, simpler: bool) -> String {
 /// only when they would need a double sharp or flat. The scale notes are
 /// spelled as in the scale, and the target doesn't need to be in it.
 ///
-/// A target without octave or an invalid one gives
-/// `ApproachNotes::default()`. Without a valid scale with tonic (like `""`),
-/// only the scale notes and the enclosure are empty.
+/// A target without octave or an invalid one gives `None`. Without a valid
+/// scale with tonic (like `""`), only the scale notes and the enclosure are
+/// `None`.
 ///
 /// ```rust
 /// use tonal_rs::scale;
-/// let a = scale::approaches("G mixolydian", "G2");
+/// let a = scale::approaches("G mixolydian", "G2").unwrap();
 /// assert_eq!(a.below, "F#2");
-/// assert_eq!(a.scale_below, "F2");
+/// assert_eq!(a.scale_below.as_deref(), Some("F2"));
 /// assert_eq!(a.dominant_below, "D2");
-/// assert_eq!(a.enclosure, ["A2", "F#2"]);
-/// assert_eq!(scale::approaches("", "Bb1").above, "B1");
+/// assert_eq!(a.enclosure, Some(vec!["A2".to_string(), "F#2".to_string()]));
+/// assert_eq!(scale::approaches("", "Bb1").unwrap().above, "B1");
+/// assert_eq!(scale::approaches("", "Bb1").unwrap().scale_below, None);
+/// assert_eq!(scale::approaches("C major", "G"), None);
 /// ```
-pub fn approaches(scale: &str, target: &str) -> ApproachNotes {
-    let Some(n) = target.into_note() else {
-        return ApproachNotes::default();
-    };
-    if n.oct.is_none() {
-        return ApproachNotes::default();
-    }
+pub fn approaches(scale: &str, target: &str) -> Option<ApproachNotes> {
+    let n = target.into_note()?;
+    let _ = n.oct?;
     let name = n.name.as_str();
     let below = approach_note(name, "-2m", false);
     let above = approach_note(name, "2m", true);
-    let (mut scale_below, mut scale_above) = (String::new(), String::new());
+    let (mut scale_below, mut scale_above) = (None, None);
     if let Some(stepper) = scale_stepper(scale)
         && let Some((step, dist)) = stepper.closest(n.height)
     {
@@ -1222,16 +1233,14 @@ pub fn approaches(scale: &str, target: &str) -> ApproachNotes {
             step.checked_add(1)
         };
         if let (Some(b), Some(a)) = (below_step, above_step) {
-            scale_below = (stepper.step_name)(b);
-            scale_above = (stepper.step_name)(a);
+            scale_below = Some((stepper.step_name)(b));
+            scale_above = Some((stepper.step_name)(a));
         }
     }
-    ApproachNotes {
-        enclosure: if scale_above.is_empty() {
-            Vec::new()
-        } else {
-            vec![scale_above.clone(), below.clone()]
-        },
+    Some(ApproachNotes {
+        enclosure: scale_above
+            .as_ref()
+            .map(|above_note| vec![above_note.clone(), below.clone()]),
         chromatic_enclosure: vec![above.clone(), below.clone()],
         double_below: vec![approach_note(name, "-2M", false), below.clone()],
         double_above: vec![approach_note(name, "2M", true), above.clone()],
@@ -1241,7 +1250,7 @@ pub fn approaches(scale: &str, target: &str) -> ApproachNotes {
         above,
         scale_below,
         scale_above,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -1284,6 +1293,12 @@ mod tests {
     fn test_get_equivalences() {
         assert_eq!(get("C4 major"), get(("C4", "major")));
         assert_eq!(get("C4 Major"), get("C4 major"));
+    }
+
+    #[test]
+    fn test_parts_tonic_is_optional() {
+        assert_eq!(get("C major").unwrap().parts().tonic, Some("C"));
+        assert_eq!(get("major").unwrap().parts().tonic, None);
     }
 
     #[test]
@@ -1693,7 +1708,7 @@ mod tests {
 
     fn some(size: u32) -> ScaleChordsOptions {
         ScaleChordsOptions {
-            size: Some(size),
+            size,
             ..Default::default()
         }
     }
@@ -1711,8 +1726,8 @@ mod tests {
                     let scale_notes = get(scale.as_str()).unwrap().notes;
                     assert!(outside_notes(&refs(&scale_notes), &refs(&chord.notes)).is_empty());
                     assert!(
-                        outside(&scale, &chord.symbol).is_empty(),
-                        "{scale} {}",
+                        outside(&scale, chord.symbol.as_ref().unwrap()).is_empty(),
+                        "{scale} {:?}",
                         chord.symbol
                     );
                 }
@@ -1770,13 +1785,13 @@ mod tests {
         for kind in ["major", "minor", "dorian", "lydian"] {
             let scale = format!("D {kind}");
             let notes = get(scale.as_str()).unwrap().notes;
-            let scale_chroma = chroma(&refs(&notes)[..]);
+            let scale_chroma = chroma(&refs(&notes)[..]).unwrap();
             // is_subset_of is a proper subset: a chord with the scale notes fits too
             for ct in chord_types() {
                 for tonic in ["C", "D", "E", "F#", "Bb"] {
                     let chord = format!("{tonic}{}", ct.aliases[0]);
                     let chord_notes = crate::chord::get(chord.as_str()).unwrap().notes;
-                    let c = chroma(&refs(&chord_notes)[..]);
+                    let c = chroma(&refs(&chord_notes)[..]).unwrap();
                     let fits = c == scale_chroma || is_subset_of(scale_chroma.as_str())(c.as_str());
                     assert_eq!(outside(&scale, &chord).is_empty(), fits, "{scale} {chord}");
                 }
@@ -1911,6 +1926,13 @@ mod tests {
     fn symbols(scale: &str, options: ScaleChordsOptions) -> Vec<String> {
         chords(scale, options)
             .into_iter()
+            .map(|c| c.symbol.unwrap())
+            .collect()
+    }
+
+    fn maybe_symbols(scale: &str, options: ScaleChordsOptions) -> Vec<Option<String>> {
+        chords(scale, options)
+            .into_iter()
             .map(|c| c.symbol)
             .collect()
     }
@@ -1922,7 +1944,7 @@ mod tests {
             .collect()
     }
 
-    fn stacked(size: Option<u32>, step: Option<u32>) -> ScaleChordsOptions {
+    fn stacked(size: u32, step: u32) -> ScaleChordsOptions {
         ScaleChordsOptions {
             size,
             step,
@@ -1960,7 +1982,10 @@ mod tests {
             symbols("F# major", Default::default()),
             w("F# G#m A#m B C# D#m E#dim")
         );
-        assert_eq!(symbols("C major", some(5))[0], "Cmaj9");
+        assert_eq!(
+            maybe_symbols("C major", some(5))[0].as_deref(),
+            Some("Cmaj9")
+        );
     }
 
     #[test]
@@ -1970,7 +1995,7 @@ mod tests {
             ScaleChord {
                 degree: 7,
                 notes: w("B D F A"),
-                symbol: "Bm7b5".into(),
+                symbol: Some("Bm7b5".into()),
             }
         );
     }
@@ -1992,14 +2017,17 @@ mod tests {
     #[test]
     fn test_chords_fourths_and_seconds() {
         assert_eq!(
-            chord_notes("C major", stacked(None, Some(3))),
+            chord_notes("C major", stacked(3, 3)),
             [
                 "C F B", "D G C", "E A D", "F B E", "G C F", "A D G", "B E A"
             ]
         );
-        assert_eq!(symbols("C major", stacked(None, Some(3))), vec![""; 7]);
-        assert_eq!(symbols("C major", stacked(Some(4), Some(3)))[1], "Dquartal");
-        assert_eq!(chord_notes("C major", stacked(None, Some(1)))[0], "C D E");
+        assert_eq!(maybe_symbols("C major", stacked(3, 3)), vec![None; 7]);
+        assert_eq!(
+            maybe_symbols("C major", stacked(4, 3))[1].as_deref(),
+            Some("Dquartal")
+        );
+        assert_eq!(chord_notes("C major", stacked(3, 1))[0], "C D E");
     }
 
     #[test]
@@ -2010,7 +2038,7 @@ mod tests {
             ScaleChord {
                 degree: 3,
                 notes: w("Eb G B D"),
-                symbol: "Ebmaj7#5".into(),
+                symbol: Some("Ebmaj7#5".into()),
             }
         );
         // no chord type spells Eb Gb A (Bbb): a type with the same notes
@@ -2020,8 +2048,8 @@ mod tests {
         );
         // no chord type has these notes
         assert_eq!(
-            symbols("C major pentatonic", Default::default()),
-            vec![""; 5]
+            maybe_symbols("C major pentatonic", Default::default()),
+            vec![None; 5]
         );
     }
 
@@ -2029,9 +2057,9 @@ mod tests {
     fn test_chords_invalid() {
         assert!(chords("major", Default::default()).is_empty());
         assert!(chords("C nonsense", Default::default()).is_empty());
-        assert!(chords("C major", stacked(Some(0), None)).is_empty());
-        assert!(chords("C major", stacked(None, Some(0))).is_empty());
-        assert!(chords("C major", stacked(Some(3), Some(u32::MAX))).is_empty());
+        assert!(chords("C major", stacked(0, 2)).is_empty());
+        assert!(chords("C major", stacked(3, 0)).is_empty());
+        assert!(chords("C major", stacked(3, u32::MAX)).is_empty());
     }
 
     fn chroma_set(notes: &[String]) -> Vec<i32> {
@@ -2061,12 +2089,12 @@ mod tests {
                             .map(|k| step_name(i as i32 + 2 * k))
                             .collect();
                         assert_eq!(chord.notes, expected);
-                        if chord.symbol.is_empty() {
+                        let Some(symbol) = &chord.symbol else {
                             continue;
-                        }
+                        };
                         // the symbol is the root and a type with the same notes
                         let root = chord.notes[0].as_str().into_note().unwrap().pc;
-                        let kind = chord.symbol.strip_prefix(root.as_str()).unwrap();
+                        let kind = symbol.strip_prefix(root.as_str()).unwrap();
                         let ivls = &get_chord_type(kind).unwrap().intervals;
                         let spelled: Vec<String> = ivls
                             .iter()
@@ -2157,53 +2185,68 @@ mod tests {
     fn test_approaches_every_kind() {
         assert_eq!(
             approaches("G mixolydian", "G2"),
-            ApproachNotes {
+            Some(ApproachNotes {
                 below: "F#2".into(),
                 above: "Ab2".into(),
-                scale_below: "F2".into(),
-                scale_above: "A2".into(),
+                scale_below: Some("F2".into()),
+                scale_above: Some("A2".into()),
                 dominant_below: "D2".into(),
                 dominant_above: "D3".into(),
-                enclosure: w("A2 F#2"),
+                enclosure: Some(w("A2 F#2")),
                 chromatic_enclosure: w("Ab2 F#2"),
                 double_below: w("F2 F#2"),
                 double_above: w("A2 Ab2"),
-            }
+            })
         );
     }
 
     #[test]
     fn test_approaches_target_not_in_scale() {
-        let a = approaches("C major", "F#2");
+        let a = approaches("C major", "F#2").unwrap();
         assert_eq!(
-            (a.scale_below.as_str(), a.scale_above.as_str()),
-            ("F2", "G2")
+            (a.scale_below.as_deref(), a.scale_above.as_deref()),
+            (Some("F2"), Some("G2"))
         );
-        assert_eq!(approaches("C major pentatonic", "F2").scale_below, "E2");
-        assert_eq!(approaches("C major pentatonic", "F2").scale_above, "G2");
+        assert_eq!(
+            approaches("C major pentatonic", "F2")
+                .unwrap()
+                .scale_below
+                .as_deref(),
+            Some("E2")
+        );
+        assert_eq!(
+            approaches("C major pentatonic", "F2")
+                .unwrap()
+                .scale_above
+                .as_deref(),
+            Some("G2")
+        );
     }
 
     #[test]
     fn test_approaches_spelling() {
-        assert_eq!(approaches("", "F#2").below, "E#2");
-        assert_eq!(approaches("", "Eb2").above, "E2");
-        assert_eq!(approaches("", "Bb1").above, "B1");
-        assert_eq!(approaches("", "B1").above, "C2");
-        assert_eq!(approaches("", "Ab2").double_above, w("Bb2 A2"));
-        assert_eq!(approaches("", "Bb2").double_above, w("C3 B2"));
-        assert_eq!(approaches("", "Cb3").below, "Bb2");
-        assert_eq!(approaches("", "B2").double_above, w("C#3 C3"));
-        assert_eq!(approaches("", "Fb2").below, "Eb2");
-        assert_eq!(approaches("", "E#2").above, "F#2");
+        assert_eq!(approaches("", "F#2").unwrap().below, "E#2");
+        assert_eq!(approaches("", "Eb2").unwrap().above, "E2");
+        assert_eq!(approaches("", "Bb1").unwrap().above, "B1");
+        assert_eq!(approaches("", "B1").unwrap().above, "C2");
+        assert_eq!(approaches("", "Ab2").unwrap().double_above, w("Bb2 A2"));
+        assert_eq!(approaches("", "Bb2").unwrap().double_above, w("C3 B2"));
+        assert_eq!(approaches("", "Cb3").unwrap().below, "Bb2");
+        assert_eq!(approaches("", "B2").unwrap().double_above, w("C#3 C3"));
+        assert_eq!(approaches("", "Fb2").unwrap().below, "Eb2");
+        assert_eq!(approaches("", "E#2").unwrap().above, "F#2");
         // the scale notes are spelled as in the scale
-        assert_eq!(approaches("Db major", "C3").scale_above, "Db3");
+        assert_eq!(
+            approaches("Db major", "C3").unwrap().scale_above.as_deref(),
+            Some("Db3")
+        );
     }
 
     #[test]
     fn test_approaches_next_to_the_target() {
         for scale in ["C major", "Eb melodic minor", "F# altered", "Bb diminished"] {
             for target in ["C2", "F#2", "Bb2", "E3", "Ab3", "B1"] {
-                let a = approaches(scale, target);
+                let a = approaches(scale, target).unwrap();
                 let t = midi_of(target);
                 let at = |name: &str| midi_of(name) - t;
                 assert_eq!(at(&a.below), -1);
@@ -2218,10 +2261,10 @@ mod tests {
                     a.double_above.iter().map(|n| at(n)).collect::<Vec<_>>(),
                     [2, 1]
                 );
-                assert!(at(&a.scale_below) < 0);
-                assert!(at(&a.scale_above) > 0);
-                assert!(at(&a.scale_below) >= -4);
-                assert!(at(&a.scale_above) <= 4);
+                assert!(at(a.scale_below.as_ref().unwrap()) < 0);
+                assert!(at(a.scale_above.as_ref().unwrap()) > 0);
+                assert!(at(a.scale_below.as_ref().unwrap()) >= -4);
+                assert!(at(a.scale_above.as_ref().unwrap()) <= 4);
             }
         }
     }
@@ -2234,22 +2277,31 @@ mod tests {
             ..Default::default()
         };
         let scale = chord_scale("G7", in_c());
-        assert_eq!(approaches(&scale, "G2").scale_below, "F2");
+        assert_eq!(
+            approaches(&scale, "G2").unwrap().scale_below.as_deref(),
+            Some("F2")
+        );
         let to_e = chord_scale("E7", in_c());
-        assert_eq!(approaches(&to_e, "E2").scale_below, "D2");
-        assert_eq!(approaches(&to_e, "E2").scale_above, "F2");
+        assert_eq!(
+            approaches(&to_e, "E2").unwrap().scale_below.as_deref(),
+            Some("D2")
+        );
+        assert_eq!(
+            approaches(&to_e, "E2").unwrap().scale_above.as_deref(),
+            Some("F2")
+        );
     }
 
     #[test]
     fn test_approaches_invalid() {
-        assert_eq!(approaches("C major", "G"), ApproachNotes::default());
-        assert_eq!(approaches("C major", "nonsense"), ApproachNotes::default());
-        let no_scale = approaches("nonsense", "G2");
-        assert_eq!(no_scale.scale_below, "");
-        assert_eq!(no_scale.scale_above, "");
-        assert!(no_scale.enclosure.is_empty());
+        assert_eq!(approaches("C major", "G"), None);
+        assert_eq!(approaches("C major", "nonsense"), None);
+        let no_scale = approaches("nonsense", "G2").unwrap();
+        assert_eq!(no_scale.scale_below, None);
+        assert_eq!(no_scale.scale_above, None);
+        assert_eq!(no_scale.enclosure, None);
         assert_eq!(no_scale.below, "F#2");
-        assert_eq!(approaches("major", "G2").scale_below, "");
+        assert_eq!(approaches("major", "G2").unwrap().scale_below, None);
     }
 
     // chords with `all`
@@ -2257,7 +2309,14 @@ mod tests {
     fn all_of(types: &[&str]) -> ScaleChordsOptions {
         ScaleChordsOptions {
             all: true,
-            types: types.iter().map(|t| t.to_string()).collect(),
+            types: Some(types.iter().map(|t| t.to_string()).collect()),
+            ..Default::default()
+        }
+    }
+
+    fn all_types() -> ScaleChordsOptions {
+        ScaleChordsOptions {
+            all: true,
             ..Default::default()
         }
     }
@@ -2272,7 +2331,7 @@ mod tests {
 
     #[test]
     fn test_all_chords_common_first() {
-        let list = chords("C major", all_of(&[]));
+        let list = chords("C major", all_types());
         let degrees: Vec<u32> = list.iter().map(|c| c.degree).collect();
         let mut sorted = degrees.clone();
         sorted.sort();
@@ -2280,7 +2339,7 @@ mod tests {
         let seventh: Vec<&str> = list
             .iter()
             .filter(|c| c.degree == 7)
-            .map(|c| c.symbol.as_str())
+            .map(|c| c.symbol.as_deref().unwrap())
             .collect();
         assert_eq!(seventh[0], "Bdim");
         assert!(seventh.contains(&"Bm7b5"));
@@ -2295,7 +2354,7 @@ mod tests {
             let c: Vec<u32> = list
                 .iter()
                 .filter(|x| x.degree == d)
-                .map(|x| complexity(&x.symbol))
+                .map(|x| complexity(x.symbol.as_deref().unwrap()))
                 .collect();
             let mut sorted = c.clone();
             sorted.sort();
@@ -2320,7 +2379,7 @@ mod tests {
             .iter()
             .filter(|c| c.degree == 1)
             .map(|c| {
-                let t = &c.symbol[1..];
+                let t = &c.symbol.as_ref().unwrap()[1..];
                 let t = if t.is_empty() { major } else { t };
                 order.iter().position(|o| *o == t).unwrap()
             })
@@ -2345,18 +2404,19 @@ mod tests {
         ] {
             let scale = get(name).unwrap();
             let pcs = chroma_set(&scale.notes);
-            for c in chords(name, all_of(&[])) {
+            for c in chords(name, all_types()) {
                 assert!(chroma_set(&c.notes).iter().all(|p| pcs.contains(p)));
                 // the notes of the symbol, on a scale note
-                let parsed = crate::chord::get(c.symbol.as_str()).unwrap();
-                assert_eq!(c.notes, parsed.notes, "{name} {}", c.symbol);
+                let symbol = c.symbol.as_deref().unwrap();
+                let parsed = crate::chord::get(symbol).unwrap();
+                assert_eq!(c.notes, parsed.notes, "{name} {symbol}");
                 assert_eq!(scale.notes[c.degree as usize - 1], c.notes[0]);
             }
         }
         let pick = |scale: &str, symbol: &str| {
-            chords(scale, all_of(&[]))
+            chords(scale, all_types())
                 .into_iter()
-                .find(|c| c.symbol == symbol)
+                .find(|c| c.symbol.as_deref() == Some(symbol))
                 .map(|c| c.notes)
         };
         assert_eq!(pick("C diminished", "D"), Some(w("D F# A")));
@@ -2367,10 +2427,10 @@ mod tests {
     #[test]
     fn test_all_chords_triads_first() {
         let first = |scale: &str, degree: u32| {
-            chords(scale, all_of(&[]))
+            chords(scale, all_types())
                 .into_iter()
                 .find(|c| c.degree == degree)
-                .map(|c| c.symbol)
+                .and_then(|c| c.symbol)
                 .unwrap()
         };
         assert_eq!(first("C major", 1), "C");
@@ -2390,16 +2450,16 @@ mod tests {
                 "dorian",
             ] {
                 let name = format!("{tonic} {kind}");
-                let all = chords(&name, all_of(&[]));
+                let all = chords(&name, all_types());
                 for size in [3, 4] {
                     for s in chords(&name, some(size)) {
-                        if s.symbol.is_empty() {
+                        if s.symbol.is_none() {
                             continue;
                         }
                         assert!(
                             all.iter()
                                 .any(|c| c.degree == s.degree && c.notes == s.notes),
-                            "{name} {}",
+                            "{name} {:?}",
                             s.symbol
                         );
                     }
@@ -2413,11 +2473,11 @@ mod tests {
         let major = get_chord_type("M").unwrap().aliases[0].clone();
         for kind in names() {
             let name = format!("C {kind}");
-            let on_tonic: Vec<String> = chords(&name, all_of(&[]))
+            let on_tonic: Vec<String> = chords(&name, all_types())
                 .into_iter()
                 .filter(|c| c.degree == 1)
                 .map(|c| {
-                    let t = c.symbol[1..].to_string();
+                    let t = c.symbol.unwrap()[1..].to_string();
                     if t.is_empty() { major.clone() } else { t }
                 })
                 .collect();
@@ -2444,12 +2504,12 @@ mod tests {
                 ScaleChord {
                     degree: 1,
                     notes: w("C4 E4 G4 B4"),
-                    symbol: "Cmaj7".into(),
+                    symbol: Some("Cmaj7".into()),
                 },
                 ScaleChord {
                     degree: 4,
                     notes: w("F4 A4 C5 E5"),
-                    symbol: "Fmaj7".into(),
+                    symbol: Some("Fmaj7".into()),
                 },
             ]
         );
@@ -2457,8 +2517,10 @@ mod tests {
 
     #[test]
     fn test_all_chords_invalid() {
-        assert!(chords("major", all_of(&[])).is_empty());
-        assert!(chords("C nonsense", all_of(&[])).is_empty());
+        assert!(chords("major", all_types()).is_empty());
+        assert!(chords("C nonsense", all_types()).is_empty());
         assert!(chords("C major", all_of(&["nonsense"])).is_empty());
+        // no types at all, not every type
+        assert!(chords("C major", all_of(&[])).is_empty());
     }
 }

@@ -115,8 +115,9 @@ fn functional(key: &str, chord: &str) -> Option<ChordReading> {
         .find(|r| {
             r.source != ChordSource::Chromatic
                 && (r.source != ChordSource::Borrowed
-                    || r.scale.ends_with(" major")
-                    || r.scale.ends_with(" minor"))
+                    || r.scale.as_deref().is_some_and(|scale| {
+                        scale.ends_with(" major") || scale.ends_with(" minor")
+                    }))
         })
 }
 

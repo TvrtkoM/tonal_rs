@@ -459,7 +459,10 @@ mod tests {
             let key = crate::key::major_key(tonic).unwrap();
             let expected = key.parts().scale.parts().secondary_dominants;
             // the key leaves out the dominant of I (it's V7) and of viio
-            assert_eq!(applied[1..6], expected[1..6], "{tonic}");
+            let expected: Vec<Option<&str>> = expected[1..6].iter().map(|c| c.as_deref()).collect();
+            let applied: Vec<Option<&str>> =
+                applied[1..6].iter().map(|c| Some(c.as_str())).collect();
+            assert_eq!(applied, expected, "{tonic}");
         }
     }
 

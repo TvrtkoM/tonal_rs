@@ -183,11 +183,11 @@ pub struct ChordReading {
     /// The harmonic function, if any.
     pub function: Option<HarmonicFunction>,
     /// The scale the chord comes from, like `"C harmonic minor"` or
-    /// `"C mixolydian"`; `""` if none.
-    pub scale: String,
-    /// The numeral the chord leads to, like `"ii"` for `"V7/ii"`; `""` if
+    /// `"C mixolydian"`; `None` if none.
+    pub scale: Option<String>,
+    /// The numeral the chord leads to, like `"ii"` for `"V7/ii"`; `None` if
     /// none.
-    pub target: String,
+    pub target: Option<String>,
     /// With a target and a next chord: whether the next chord is on the
     /// target. `None` otherwise.
     pub resolution: Option<Resolution>,
@@ -215,7 +215,7 @@ pub struct AnalyzeChordOptions {
 pub(super) struct Source {
     pub(super) name: String,
     pub(super) notes: Vec<String>,
-    pub(super) functions: Vec<String>,
+    pub(super) functions: Vec<Option<HarmonicFunction>>,
     // A mode, not a key: only a source when nothing else reads the chord
     pub(super) mode: bool,
 }
@@ -624,8 +624,8 @@ pub(super) fn analyze(
         degree: degree.clone(),
         source,
         function: None,
-        scale: String::new(),
-        target: String::new(),
+        scale: None,
+        target: None,
         resolution: None,
         chord_scale: String::new(),
     };
@@ -635,16 +635,14 @@ pub(super) fn analyze(
     let own = key.own.iter().find(|s| of_scale(&chord, s));
     if let Some(own) = own {
         let index = own.notes.iter().position(|n| *n == chord.root);
-        let mut function = index
-            .and_then(|i| own.functions.get(i))
-            .and_then(|f| HarmonicFunction::from_name(f));
+        let mut function = index.and_then(|i| own.functions.get(i).copied().flatten());
         // vi before V (vi V I) leans to the subdominant
         if !key.minor && index == Some(5) && next.is_some_and(|n| same_pc(&n.root, &key.scale[4])) {
             function = Some(HarmonicFunction::SD);
         }
         readings.push(ChordReading {
             function,
-            scale: own.name.clone(),
+            scale: Some(own.name.clone()),
             chord_scale: chord_scale(&chord.symbol, in_key(&own.name)),
             ..reading(ChordSource::Diatonic)
         });
@@ -657,7 +655,7 @@ pub(super) fn analyze(
                 numeral: format!("V{}/{}", chord.kind, t.numeral),
                 function: Some(HarmonicFunction::D),
                 resolution: resolution(&t.root, next),
-                target: t.numeral,
+                target: Some(t.numeral),
                 chord_scale: key_chord_scale(),
                 ..reading(ChordSource::SecondaryDominant)
             });
@@ -673,7 +671,7 @@ pub(super) fn analyze(
                     numeral: format!("subV{}/{}", chord.kind, t.numeral),
                     function: Some(HarmonicFunction::D),
                     resolution: resolution(&t.root, next),
-                    target: t.numeral,
+                    target: Some(t.numeral),
                     chord_scale: lydian_dominant(&chord, &key_name),
                     ..reading(ChordSource::TritoneSubstitute)
                 });
@@ -695,7 +693,7 @@ pub(super) fn analyze(
             readings.push(ChordReading {
                 numeral: format!("ii{}/{}", type_after(&chord), t.numeral),
                 function: Some(HarmonicFunction::SD),
-                target: t.numeral,
+                target: Some(t.numeral),
                 resolution: Some(Resolution::Functioning),
                 chord_scale: chord_scale(&chord.symbol, in_key(&target_key)),
                 ..reading(ChordSource::RelatedTwo)
@@ -710,7 +708,7 @@ pub(super) fn analyze(
     {
         readings.push(ChordReading {
             function: Some(HarmonicFunction::D),
-            target: (if key.minor { "i" } else { "I" }).to_string(),
+            target: Some((if key.minor { "i" } else { "I" }).to_string()),
             resolution: Some(Resolution::Functioning),
             chord_scale: lydian_dominant(&chord, &key_name),
             ..reading(ChordSource::Backdoor)
@@ -739,7 +737,7 @@ pub(super) fn analyze(
             readings.push(ChordReading {
                 numeral,
                 function: Some(HarmonicFunction::D),
-                target,
+                target: Some(target),
                 resolution: Some(Resolution::Functioning),
                 chord_scale: own_scale.clone(),
                 ..reading(ChordSource::PassingDiminished)
@@ -754,7 +752,7 @@ pub(super) fn analyze(
             && shifted_pc(&chord.root, -1, &next.root)
         {
             readings.push(ChordReading {
-                target: target_on(key, next),
+                target: Some(target_on(key, next)),
                 resolution: Some(Resolution::Functioning),
                 chord_scale: own_scale.clone(),
                 ..reading(ChordSource::PassingDiminished)
@@ -769,7 +767,7 @@ pub(super) fn analyze(
             .find(|c| on_degree(c) && same_pc(&c.root, &chord.root));
         if let Some(embellished) = embellished {
             readings.push(ChordReading {
-                target: target_on(key, embellished),
+                target: Some(target_on(key, embellished)),
                 resolution: next.map(|n| {
                     if same_pc(&n.root, &chord.root) {
                         Resolution::Functioning
@@ -795,11 +793,10 @@ pub(super) fn analyze(
                 .notes
                 .iter()
                 .position(|n| *n == chord.root)
-                .and_then(|i| source.functions.get(i))
-                .and_then(|f| HarmonicFunction::from_name(f));
+                .and_then(|i| source.functions.get(i).copied().flatten());
             readings.push(ChordReading {
                 function,
-                scale: source.name.clone(),
+                scale: Some(source.name.clone()),
                 chord_scale: chord_scale(&chord.symbol, in_key(&source.name)),
                 ..reading(ChordSource::Borrowed)
             });
@@ -848,16 +845,10 @@ mod tests {
                     r.numeral.clone(),
                     r.source.to_string(),
                     r.function.map_or(String::new(), |f| f.to_string()),
-                    if r.scale.is_empty() {
-                        String::new()
-                    } else {
-                        format!("({})", r.scale)
-                    },
-                    if r.target.is_empty() {
-                        String::new()
-                    } else {
-                        format!("-> {}", r.target)
-                    },
+                    r.scale.as_ref().map_or(String::new(), |s| format!("({s})")),
+                    r.target
+                        .as_ref()
+                        .map_or(String::new(), |t| format!("-> {t}")),
                     r.resolution.map_or(String::new(), |r| r.to_string()),
                 ]
                 .into_iter()
@@ -882,8 +873,8 @@ mod tests {
                 degree: "Imaj7".into(),
                 source: ChordSource::Diatonic,
                 function: Some(HarmonicFunction::T),
-                scale: "C major".into(),
-                target: "".into(),
+                scale: Some("C major".into()),
+                target: None,
                 resolution: None,
                 chord_scale: "C major".into(),
             }]
@@ -945,8 +936,8 @@ mod tests {
                 degree: "VI7".into(),
                 source: ChordSource::SecondaryDominant,
                 function: Some(HarmonicFunction::D),
-                scale: "".into(),
-                target: "ii".into(),
+                scale: None,
+                target: Some("ii".into()),
                 resolution: Some(Resolution::Functioning),
                 chord_scale: "A mixolydian b6".into(),
             }]
@@ -1177,12 +1168,12 @@ mod tests {
                     let first = analyze_chord(&key, name, Default::default()).remove(0);
                     assert_eq!(first.source, ChordSource::Diatonic, "{name} in {key}");
                     // a chord in an earlier minor form takes that form
-                    if first.scale != scale {
+                    if first.scale.as_deref() != Some(scale.as_str()) {
                         continue;
                     }
                     assert_eq!(
                         first.function,
-                        HarmonicFunction::from_name(&form.chords_harmonic_function[i % 7]),
+                        form.chords_harmonic_function[i % 7],
                         "{name} in {key}"
                     );
                     if i < 7 {

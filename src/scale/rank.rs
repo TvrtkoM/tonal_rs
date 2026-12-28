@@ -12,7 +12,7 @@ use crate::scale_type::get as get_scale_type;
 ///
 /// ```rust
 /// use tonal_rs::scale::{self, RankOptions};
-/// let types = RankOptions { types: vec!["major".into()], ..Default::default() };
+/// let types = RankOptions { types: Some(vec!["major".into()]), ..Default::default() };
 /// let ranked = scale::rank(&["C", "E", "G", "Bb"], types);
 /// let c_major = ranked.iter().find(|s| s.name == "C major").unwrap();
 /// assert_eq!(c_major.matched, 3);
@@ -53,10 +53,10 @@ pub struct RankedScale {
 pub struct RankOptions {
     /// Chord symbols that the scale should hold, like `["Dm7", "G7", "Cmaj7"]`.
     pub chords: Vec<String>,
-    /// The scale types to try. Empty means the common ones: major and minor;
+    /// The scale types to try. `None` means the common ones: major and minor;
     /// harmonic and melodic minor; the modes and the pentatonics; the blues
-    /// scales.
-    pub types: Vec<String>,
+    /// scales. `Some(vec![])` means none, which gives no result.
+    pub types: Option<Vec<String>>,
     /// The number of results to return; all of them when `None`.
     pub limit: Option<usize>,
 }
@@ -235,14 +235,15 @@ pub fn rank(notes: &[&str], options: RankOptions) -> Vec<RankedScale> {
     };
 
     let default_types: Vec<String>;
-    let type_names = if options.types.is_empty() {
-        default_types = TIERS
-            .iter()
-            .flat_map(|t| t.iter().map(|s| s.to_string()))
-            .collect();
-        &default_types
-    } else {
-        &options.types
+    let type_names = match &options.types {
+        Some(names) => names,
+        None => {
+            default_types = TIERS
+                .iter()
+                .flat_map(|t| t.iter().map(|s| s.to_string()))
+                .collect();
+            &default_types
+        }
     };
     let types: Vec<_> = type_names
         .iter()
@@ -354,7 +355,7 @@ mod tests {
         rank(
             notes,
             RankOptions {
-                types: types.iter().map(|t| t.to_string()).collect(),
+                types: Some(types.iter().map(|t| t.to_string()).collect()),
                 ..Default::default()
             },
         )
@@ -459,7 +460,7 @@ mod tests {
             &["C", "D", "E"],
             RankOptions {
                 chords: vec!["C".into(), "Bb".into()],
-                types: vec!["major".into()],
+                types: Some(vec!["major".into()]),
                 limit: None,
             },
         );
@@ -552,5 +553,7 @@ mod tests {
         assert!(ranked(&["nonsense"]).is_empty());
         assert!(with_chords(&[], &["nonsense"]).is_empty());
         assert!(with_types(&["C"], &["nonsense"]).is_empty());
+        // no types at all, not the common ones
+        assert!(with_types(&["C"], &[]).is_empty());
     }
 }

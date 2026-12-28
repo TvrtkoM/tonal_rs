@@ -90,12 +90,18 @@ const FLATS: [&str; 12] = [
 ];
 
 /// Options for [`midi_to_note_name`].
-#[derive(Clone, Copy, Default)]
+///
+/// ```rust
+/// use tonal_rs::midi::ToNoteNameOptions;
+/// let options = ToNoteNameOptions::default();
+/// assert!(!options.pitch_class && !options.sharps);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ToNoteNameOptions {
-    /// If `Some(true)`, return the pitch class only (no octave).
-    pub pitch_class: Option<bool>,
-    /// If `Some(true)`, prefer sharps; otherwise prefer flats.
-    pub sharps: Option<bool>,
+    /// Return the pitch class only (no octave). Default `false`.
+    pub pitch_class: bool,
+    /// Prefer sharps; otherwise flats. Default `false`.
+    pub sharps: bool,
 }
 
 /// Get a note name from a MIDI number.
@@ -104,17 +110,15 @@ pub struct ToNoteNameOptions {
 ///
 /// ```rust
 /// use tonal_rs::midi::{self, ToNoteNameOptions};
-/// assert_eq!(midi::midi_to_note_name(61, None), "Db4");
-/// let sharps = ToNoteNameOptions { sharps: Some(true), pitch_class: None };
-/// assert_eq!(midi::midi_to_note_name(61, Some(sharps)), "C#4");
+/// assert_eq!(midi::midi_to_note_name(61, Default::default()), "Db4");
+/// let sharps = ToNoteNameOptions { sharps: true, ..Default::default() };
+/// assert_eq!(midi::midi_to_note_name(61, sharps), "C#4");
 /// ```
-pub fn midi_to_note_name(midi: i32, options: Option<ToNoteNameOptions>) -> String {
+pub fn midi_to_note_name(midi: i32, options: ToNoteNameOptions) -> String {
     let ToNoteNameOptions {
         pitch_class,
         sharps,
-    } = options.unwrap_or_default();
-    let pitch_class = pitch_class.unwrap_or(false);
-    let sharps = sharps.unwrap_or(false);
+    } = options;
     let pcs = if sharps { &SHARPS } else { &FLATS };
     let pc = pcs[midi.rem_euclid(12) as usize];
     if pitch_class {
@@ -272,7 +276,7 @@ mod tests {
     }
 
     // midi_to_note_name over a list of midis, joined — reads like the TS `.map(...).join(" ")`.
-    fn joined(midis: &[i32], options: Option<ToNoteNameOptions>) -> String {
+    fn joined(midis: &[i32], options: ToNoteNameOptions) -> String {
         midis
             .iter()
             .map(|&m| midi_to_note_name(m, options))
@@ -299,19 +303,19 @@ mod tests {
 
     #[test]
     fn test_midi_to_note_name_negative() {
-        assert_eq!(midi_to_note_name(-1, None), "B-2");
+        assert_eq!(midi_to_note_name(-1, Default::default()), "B-2");
         let sharps = ToNoteNameOptions {
-            sharps: Some(true),
-            pitch_class: None,
+            sharps: true,
+            ..Default::default()
         };
-        assert_eq!(midi_to_note_name(-1, Some(sharps)), "B-2");
+        assert_eq!(midi_to_note_name(-1, sharps), "B-2");
         let pc = ToNoteNameOptions {
-            sharps: None,
-            pitch_class: Some(true),
+            pitch_class: true,
+            ..Default::default()
         };
-        assert_eq!(midi_to_note_name(-4, Some(pc)), "Ab");
-        assert_eq!(midi_to_note_name(-12, None), "C-2");
-        assert_eq!(midi_to_note_name(-13, None), "B-3");
+        assert_eq!(midi_to_note_name(-4, pc), "Ab");
+        assert_eq!(midi_to_note_name(-12, Default::default()), "C-2");
+        assert_eq!(midi_to_note_name(-13, Default::default()), "B-3");
     }
 
     #[test]
@@ -366,26 +370,26 @@ mod tests {
     fn test_midi_to_note_name() {
         let notes = [60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72];
         assert_eq!(
-            joined(&notes, None),
+            joined(&notes, Default::default()),
             "C4 Db4 D4 Eb4 E4 F4 Gb4 G4 Ab4 A4 Bb4 B4 C5"
         );
         assert_eq!(
             joined(
                 &notes,
-                Some(ToNoteNameOptions {
-                    sharps: Some(true),
-                    pitch_class: None,
-                })
+                ToNoteNameOptions {
+                    sharps: true,
+                    ..Default::default()
+                }
             ),
             "C4 C#4 D4 D#4 E4 F4 F#4 G4 G#4 A4 A#4 B4 C5"
         );
         assert_eq!(
             joined(
                 &notes,
-                Some(ToNoteNameOptions {
-                    pitch_class: Some(true),
-                    sharps: None,
-                })
+                ToNoteNameOptions {
+                    pitch_class: true,
+                    ..Default::default()
+                }
             ),
             "C Db D Eb E F Gb G Ab A Bb B C"
         );

@@ -50,7 +50,8 @@ fn pitches(notes: &[&str]) -> Option<Vec<Pitch>> {
 /// use tonal_rs::voicing::{self, VoicingSpacing};
 /// let a = voicing::analyze(&["G3", "C4", "E4", "B4"], Some("Cmaj7")).unwrap();
 /// assert_eq!(a.spacing, Some(VoicingSpacing::Drop2));
-/// assert_eq!(a.degrees, ["5", "1", "3", "7"]);
+/// let degrees: Vec<&str> = a.degrees.as_ref().unwrap().iter().flatten().map(String::as_str).collect();
+/// assert_eq!(degrees, ["5", "1", "3", "7"]);
 /// assert_eq!(a.span, "10M");
 /// assert_eq!(voicing::analyze(&["C4", "G4", "E5"], None).unwrap().steps, [2, 2]);
 /// assert_eq!(voicing::analyze(&["C", "E"], None), None);
@@ -72,8 +73,10 @@ pub fn analyze(notes: &[&str], chord: Option<&str>) -> Option<VoicingAnalysis> {
         top,
         steps: steps_of(&midis),
         spacing: spacing_name(&midis, root_chroma),
-        degrees: chord.map_or(vec![], |c| {
-            list.iter().map(|p| chord::degree_of(c, &p.name)).collect()
+        degrees: chord.map(|c| {
+            list.iter()
+                .map(|p| Some(chord::degree_of(c, &p.name)).filter(|d| !d.is_empty()))
+                .collect()
         }),
     })
 }
@@ -237,7 +240,7 @@ mod tests {
                 span: "10M".to_string(),
                 steps: vec![2, 1, 2],
                 spacing: Some(VoicingSpacing::Drop2),
-                degrees: ["5", "1", "3", "7"].map(String::from).to_vec(),
+                degrees: Some(["5", "1", "3", "7"].map(|d| Some(d.to_string())).to_vec()),
             }
         );
     }
@@ -277,26 +280,29 @@ mod tests {
         assert_eq!(spacing(&["C3", "B3", "E4", "A4", "D5"], None), None);
     }
 
+    // The degrees of an analysis whose notes are all in the chord
+    fn degrees(a: &VoicingAnalysis) -> Option<Vec<&str>> {
+        let list = a.degrees.as_ref()?;
+        list.iter().map(|d| d.as_deref()).collect()
+    }
+
     #[test]
     fn analyze_degrees_and_edge_cases() {
         let a = analyze(&["C3", "B3", "E4", "A4", "D5"], Some("Cmaj7")).unwrap();
         assert_eq!(a.steps, [4, 3, 1, 3]);
         assert_eq!(a.span, "16M");
-        assert_eq!(a.degrees, ["1", "7", "3", "13", "9"]);
+        assert_eq!(degrees(&a), Some(vec!["1", "7", "3", "13", "9"]));
 
         let a = analyze(&["C4", "E4"], Some("x")).unwrap();
-        assert_eq!(a.degrees, ["", ""]);
+        assert_eq!(a.degrees, Some(vec![None, None]));
         assert_eq!(a.spacing, Some(VoicingSpacing::Close));
-        assert_eq!(
-            analyze(&["C4", "E4"], Some("")).unwrap().degrees,
-            Vec::<String>::new()
-        );
+        assert_eq!(analyze(&["C4", "E4"], Some("")).unwrap().degrees, None);
 
         let a = analyze(&["Db4", "F4", "Ab4"], Some("Dbmaj")).unwrap();
-        assert_eq!(a.degrees, ["1", "3", "5"]);
+        assert_eq!(degrees(&a), Some(vec!["1", "3", "5"]));
         assert_eq!(
-            analyze(&["E#4", "C4"], Some("C")).unwrap().degrees,
-            ["1", "11"]
+            degrees(&analyze(&["E#4", "C4"], Some("C")).unwrap()),
+            Some(vec!["1", "11"])
         );
 
         let a = analyze(&["C4", "C4"], None).unwrap();

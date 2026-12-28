@@ -100,12 +100,12 @@ pub trait IntoPcset {
     /// The full [`Pcset`], or `None` if the input is not a valid set.
     fn into_pcset(self) -> Option<Pcset>;
 
-    /// The set number, or `0` if invalid.
-    fn pcset_num(self) -> i32
+    /// The set number, or `None` if the input is not a valid set.
+    fn pcset_num(self) -> Option<i32>
     where
         Self: Sized,
     {
-        self.into_pcset().map_or(0, |p| p.set_num)
+        Some(self.into_pcset()?.set_num)
     }
 
     /// The chroma string, or `None` if invalid.
@@ -122,11 +122,11 @@ impl IntoPcset for &str {
         self.try_into().ok()
     }
 
-    fn pcset_num(self) -> i32 {
+    fn pcset_num(self) -> Option<i32> {
         if is_chroma(self) {
-            chroma_to_number(self)
+            Some(chroma_to_number(self))
         } else {
-            0
+            None
         }
     }
 
@@ -149,8 +149,8 @@ impl IntoPcset for i32 {
         }
     }
 
-    fn pcset_num(self) -> i32 {
-        if is_pcset_num(self) { self } else { 0 }
+    fn pcset_num(self) -> Option<i32> {
+        if is_pcset_num(self) { Some(self) } else { None }
     }
 
     fn pcset_chroma(self) -> Option<String> {
@@ -167,8 +167,8 @@ impl IntoPcset for &Pcset {
         Some(self.clone())
     }
 
-    fn pcset_num(self) -> i32 {
-        self.set_num
+    fn pcset_num(self) -> Option<i32> {
+        Some(self.set_num)
     }
 
     fn pcset_chroma(self) -> Option<String> {
@@ -182,8 +182,8 @@ impl<T: PcChroma> IntoPcset for &[T] {
         chroma_to_pcset(&chroma)
     }
 
-    fn pcset_num(self) -> i32 {
-        chroma_to_number(&list_to_chroma(self))
+    fn pcset_num(self) -> Option<i32> {
+        Some(chroma_to_number(&list_to_chroma(self)))
     }
 
     fn pcset_chroma(self) -> Option<String> {
@@ -242,29 +242,31 @@ pub fn get<T: IntoPcset>(set: T) -> Option<Pcset> {
     set.into_pcset()
 }
 
-/// Get the set number of a pitch-class set, or `0` if invalid.
+/// Get the set number of a pitch-class set, or `None` if invalid.
+///
+/// The empty set's number is `Some(0)`.
 ///
 /// ```rust
 /// use tonal_rs::pcset;
-/// assert_eq!(pcset::num("101011010101"), 2773);
-/// assert_eq!(pcset::num("nope"), 0);
+/// assert_eq!(pcset::num("101011010101"), Some(2773));
+/// assert_eq!(pcset::num("000000000000"), Some(0));
+/// assert_eq!(pcset::num("nope"), None);
 /// ```
-pub fn num<T: IntoPcset>(set: T) -> i32 {
+pub fn num<T: IntoPcset>(set: T) -> Option<i32> {
     set.pcset_num()
 }
 
-/// Get the chroma string of a pitch-class set.
+/// Get the chroma string of a pitch-class set, or `None` if invalid.
 ///
-/// Returns all-zeros (`"000000000000"`) for invalid input.
+/// The empty set's chroma is `Some("000000000000")`.
 ///
 /// ```rust
 /// use tonal_rs::pcset;
-/// assert_eq!(pcset::chroma(&["C", "E", "G"][..]), "100010010000");
-/// assert_eq!(pcset::chroma("nope"), "000000000000");
+/// assert_eq!(pcset::chroma(&["C", "E", "G"][..]).as_deref(), Some("100010010000"));
+/// assert_eq!(pcset::chroma("nope"), None);
 /// ```
-pub fn chroma<T: IntoPcset>(set: T) -> String {
+pub fn chroma<T: IntoPcset>(set: T) -> Option<String> {
     set.pcset_chroma()
-        .unwrap_or_else(|| String::from(EMPTY_CHROMA))
 }
 
 /// Get the intervals of a pitch-class set (from its lowest pitch class).
@@ -337,7 +339,12 @@ pub fn modes<T: IntoPcset>(set: T, normalize: bool) -> Vec<String> {
 /// assert!(!pcset::is_equal("101011010101", "100010010000"));
 /// ```
 pub fn is_equal<T: IntoPcset>(s1: T, s2: T) -> bool {
-    s1.pcset_num() == s2.pcset_num()
+    set_num_or_empty(s1) == set_num_or_empty(s2)
+}
+
+// An invalid set takes part in comparisons as the empty set.
+fn set_num_or_empty<T: IntoPcset>(set: T) -> i32 {
+    set.pcset_num().unwrap_or(0)
 }
 
 /// Build a predicate that is true when its argument is a proper subset of `set`.
@@ -351,10 +358,10 @@ pub fn is_equal<T: IntoPcset>(s1: T, s2: T) -> bool {
 /// assert!(is_subset("101011010101"));
 /// ```
 pub fn is_subset_of<T: IntoPcset>(set: T) -> impl Fn(T) -> bool {
-    let s = set.pcset_num();
+    let s = set_num_or_empty(set);
 
     move |notes: T| -> bool {
-        let o = notes.pcset_num();
+        let o = set_num_or_empty(notes);
 
         s != 0 && s != o && (o & s) == o
     }
@@ -372,10 +379,10 @@ pub fn is_subset_of<T: IntoPcset>(set: T) -> impl Fn(T) -> bool {
 /// assert!(is_superset("101011010101"));
 /// ```
 pub fn is_superset_of<T: IntoPcset>(set: T) -> impl Fn(T) -> bool {
-    let s = set.pcset_num();
+    let s = set_num_or_empty(set);
 
     move |notes: T| -> bool {
-        let o = notes.pcset_num();
+        let o = set_num_or_empty(notes);
 
         s != 0 && s != o && (o | s) == o
     }
@@ -531,18 +538,21 @@ mod tests {
 
     #[test]
     fn test_num() {
-        assert_eq!(num("000000000001"), 1);
-        assert_eq!(num(&["B"][..]), 1);
-        assert_eq!(num(&["Cb"][..]), 1);
-        assert_eq!(num(&words("C E G")[..]), 2192);
-        assert_eq!(num(&["C"][..]), 2048);
-        assert_eq!(num("100000000000"), 2048);
-        assert_eq!(num("111111111111"), 4095);
+        assert_eq!(num("000000000001"), Some(1));
+        assert_eq!(num(&["B"][..]), Some(1));
+        assert_eq!(num(&["Cb"][..]), Some(1));
+        assert_eq!(num(&words("C E G")[..]), Some(2192));
+        assert_eq!(num(&["C"][..]), Some(2048));
+        assert_eq!(num("100000000000"), Some(2048));
+        assert_eq!(num("111111111111"), Some(4095));
+        assert_eq!(num("000000000000"), Some(0));
+        assert_eq!(num("nope"), None);
+        assert_eq!(num(4096), None);
     }
 
     #[test]
     fn test_normalized() {
-        let like_c = chroma(&["C"][..]); // "100000000000"
+        let like_c = chroma(&["C"][..]).unwrap(); // "100000000000"
         for pc in ["c", "d", "e", "f", "g", "a", "b"] {
             assert_eq!(get(&[pc][..]).unwrap().normalized, like_c);
         }
@@ -554,17 +564,23 @@ mod tests {
 
     #[test]
     fn test_chroma() {
-        assert_eq!(chroma(&["C"][..]), "100000000000");
-        assert_eq!(chroma(&["D"][..]), "001000000000");
-        assert_eq!(chroma(&words("c d e")[..]), "101010000000");
-        assert_eq!(chroma(&words("g g#4 a bb5")[..]), "000000011110");
+        assert_eq!(chroma(&["C"][..]).as_deref(), Some("100000000000"));
+        assert_eq!(chroma(&["D"][..]).as_deref(), Some("001000000000"));
+        assert_eq!(chroma(&words("c d e")[..]).as_deref(), Some("101010000000"));
+        assert_eq!(
+            chroma(&words("g g#4 a bb5")[..]).as_deref(),
+            Some("000000011110")
+        );
         assert_eq!(
             chroma(&words("P1 M2 M3 P4 P5 M6 M7")[..]),
             chroma(&words("c d e f g a b")[..])
         );
-        assert_eq!(chroma("101010101010"), "101010101010");
-        assert_eq!(chroma(&words("one two")[..]), "000000000000");
-        assert_eq!(chroma("A B C"), "000000000000");
+        assert_eq!(chroma("101010101010").as_deref(), Some("101010101010"));
+        assert_eq!(
+            chroma(&words("one two")[..]).as_deref(),
+            Some("000000000000")
+        );
+        assert_eq!(chroma("A B C"), None);
     }
 
     #[test]
@@ -585,9 +601,9 @@ mod tests {
     #[test]
     fn test_is_chroma() {
         assert_eq!(get("101010101010").unwrap().chroma, "101010101010");
-        assert_eq!(chroma("1010101"), "000000000000");
-        assert_eq!(chroma("blah"), "000000000000");
-        assert_eq!(chroma("c d e"), "000000000000");
+        assert_eq!(chroma("1010101"), None);
+        assert_eq!(chroma("blah"), None);
+        assert_eq!(chroma("c d e"), None);
     }
 
     #[test]
@@ -631,7 +647,7 @@ mod tests {
     fn test_get_from_a_number_that_is_not_a_set_number() {
         assert!(get(4096).is_none());
         assert!(get(-1).is_none());
-        assert_eq!(chroma(4096), "000000000000");
+        assert_eq!(chroma(4096), None);
         assert!(notes(-1).is_empty());
     }
 
