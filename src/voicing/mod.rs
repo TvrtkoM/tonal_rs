@@ -2,17 +2,14 @@
 //!
 //! A voicing is a list of notes with octave, from the bottom.
 //!
-//! [`get_with`] voices any chord tonal can parse by rules, and [`search_with`]
+//! [`get`] voices any chord tonal can parse by rules, and [`search`]
 //! returns every voicing that fits, best first. [`VoicingOptions`] chooses the
 //! number of voices, the tensions, who plays the bass, the range, the top
 //! note, a spacing or a template, and leads from a previous voicing.
 //!
-//! The dictionary functions are deprecated, as in tonal: [`search`] returns
-//! every voicing of a chord that fits within a note range, using a
-//! [`VoicingDictionary`](crate::voicing_dictionary::VoicingDictionary), [`get`]
-//! picks one voicing (optionally via voice leading from a previous voicing)
-//! and [`get_default`] uses the default range and dictionary. [`sequence`]
-//! voices a whole progression with a dictionary.
+//! [`get_default`], deprecated as in tonal, voices a chord with the default
+//! range and [`VoicingDictionary`](crate::voicing_dictionary::VoicingDictionary).
+//! [`sequence`] voices a whole progression with a dictionary.
 //!
 //! Voicings can also be described and reshaped by their spacing:
 //!
@@ -31,7 +28,7 @@ mod templates;
 mod tones;
 
 #[allow(deprecated)]
-pub use dictionary::{DEFAULT_RANGE, get, get_default, search, sequence};
+pub use dictionary::{DEFAULT_RANGE, get_default, sequence};
 pub use notes::{analyze, drop, invert, steps};
 pub use templates::templates;
 
@@ -174,7 +171,7 @@ pub struct VoicingAnalysis {
 ///
 /// ```rust
 /// use tonal_rs::voicing::{self, Voices, VoicingOptions};
-/// let v = voicing::get_with("C7", VoicingOptions { voices: Some(Voices::Count(3)), ..Default::default() });
+/// let v = voicing::get("C7", VoicingOptions { voices: Some(Voices::Count(3)), ..Default::default() });
 /// assert_eq!(v.len(), 3);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,7 +192,7 @@ pub enum Voices {
 ///     bass: VoicingBass::External,
 ///     ..Default::default()
 /// };
-/// assert_eq!(voicing::get_with("Dm7", options), ["F3", "A3", "C4", "E4"]);
+/// assert_eq!(voicing::get("Dm7", options), ["F3", "A3", "C4", "E4"]);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Extensions {
@@ -216,7 +213,7 @@ pub enum Extensions {
 /// use tonal_rs::voicing::{self, VoicingBass, VoicingOptions};
 /// assert_eq!(VoicingBass::default(), VoicingBass::None);
 /// assert_eq!(VoicingBass::External.to_string(), "external");
-/// let v = voicing::get_with("C/E", VoicingOptions { bass: VoicingBass::Root, ..Default::default() });
+/// let v = voicing::get("C/E", VoicingOptions { bass: VoicingBass::Root, ..Default::default() });
 /// assert_eq!(v, ["E2", "G3", "C4"]);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -245,7 +242,7 @@ impl fmt::Display for VoicingBass {
 ///
 /// ```rust
 /// use tonal_rs::voicing::{self, Top, VoicingOptions};
-/// let v = voicing::get_with("C6", VoicingOptions { top: Some(Top::Note("A4".into())), ..Default::default() });
+/// let v = voicing::get("C6", VoicingOptions { top: Some(Top::Note("A4".into())), ..Default::default() });
 /// assert_eq!(v.last().map(String::as_str), Some("A4"));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -265,7 +262,7 @@ pub enum Top {
 /// ```rust
 /// use tonal_rs::voicing::{self, AnchorMode, VoicingOptions};
 /// let options = VoicingOptions { anchor: Some("C5".into()), mode: AnchorMode::Duck, ..Default::default() };
-/// assert!(voicing::search_with("Cmaj7", options).iter().all(|v| !v.contains(&"C5".to_string())));
+/// assert!(voicing::search("Cmaj7", options).iter().all(|v| !v.contains(&"C5".to_string())));
 /// assert_eq!(AnchorMode::default().to_string(), "below");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -303,9 +300,9 @@ impl fmt::Display for AnchorMode {
 /// ```rust
 /// use tonal_rs::voicing::{self, Template, VoicingOptions};
 /// let rootless = VoicingOptions { template: Some(Template::Name("rootless".into())), ..Default::default() };
-/// assert_eq!(voicing::get_with("Dm7", rootless), ["F3", "A3", "C4", "E4"]);
+/// assert_eq!(voicing::get("Dm7", rootless), ["F3", "A3", "C4", "E4"]);
 /// let own = VoicingOptions { template: Some(Template::Forms(vec!["3-5-7-9".into()])), ..Default::default() };
-/// assert_eq!(voicing::get_with("Dm7", own), ["F3", "A3", "C4", "E4"]);
+/// assert_eq!(voicing::get("Dm7", own), ["F3", "A3", "C4", "E4"]);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Template {
@@ -316,7 +313,7 @@ pub enum Template {
     Forms(Vec<String>),
 }
 
-/// How to voice a chord, for [`get_with`] and [`search_with`].
+/// How to voice a chord, for [`get`] and [`search`].
 ///
 /// Every field is optional: `VoicingOptions::default()` plays the notes of the
 /// symbol, in root position near the middle of `C3`–`C5`, with the slash bass
@@ -331,7 +328,7 @@ pub enum Template {
 ///     previous: Some(vec!["F3".into(), "A3".into(), "C4".into(), "E4".into()]),
 ///     ..Default::default()
 /// };
-/// assert_eq!(voicing::get_with("G7", options), ["F3", "A3", "B3", "E4"]);
+/// assert_eq!(voicing::get("G7", options), ["F3", "A3", "B3", "E4"]);
 /// ```
 #[derive(Debug, Clone)]
 pub struct VoicingOptions {
@@ -637,14 +634,14 @@ fn template_arrangements(
 ///
 /// ```rust
 /// use tonal_rs::voicing::{self, Voices, VoicingBass, VoicingOptions};
-/// assert_eq!(voicing::search_with("C", Default::default())[..2], [["C4", "E4", "G4"], ["C3", "E3", "G3"]]);
+/// assert_eq!(voicing::search("C", Default::default())[..2], [["C4", "E4", "G4"], ["C3", "E3", "G3"]]);
 /// let three = VoicingOptions { voices: Some(Voices::Count(3)), ..Default::default() };
-/// assert_eq!(voicing::search_with("C7", three)[0], ["C4", "E4", "Bb4"]);
+/// assert_eq!(voicing::search("C7", three)[0], ["C4", "E4", "Bb4"]);
 /// let bass = VoicingOptions { voices: Some(Voices::Count(3)), bass: VoicingBass::Root, ..Default::default() };
-/// assert_eq!(voicing::search_with("C7", bass)[0], ["C2", "Bb3", "E4", "G4"]);
-/// assert!(voicing::search_with("xx", Default::default()).is_empty());
+/// assert_eq!(voicing::search("C7", bass)[0], ["C2", "Bb3", "E4", "G4"]);
+/// assert!(voicing::search("xx", Default::default()).is_empty());
 /// ```
-pub fn search_with(chord: &str, options: VoicingOptions) -> Vec<Vec<String>> {
+pub fn search(chord: &str, options: VoicingOptions) -> Vec<Vec<String>> {
     rank_voicings(chord, options)
         .into_iter()
         .map(|(notes, _)| notes)
@@ -658,26 +655,57 @@ pub fn search_with(chord: &str, options: VoicingOptions) -> Vec<Vec<String>> {
 /// previous voicing. It returns an empty vector if the chord is not valid or
 /// no voicing fits.
 ///
-/// It's the first result of [`search_with`], where the rules are explained.
+/// It's the first result of [`search`], where the rules are explained.
 ///
 /// ```rust
 /// use tonal_rs::voicing::{self, Extensions, Voices, VoicingBass, VoicingOptions};
-/// assert_eq!(voicing::get_with("C7", Default::default()), ["C4", "E4", "G4", "Bb4"]);
+/// assert_eq!(voicing::get("C7", Default::default()), ["C4", "E4", "G4", "Bb4"]);
 /// let rootless = VoicingOptions {
 ///     voices: Some(Voices::Count(4)),
 ///     extensions: Some(Extensions::Available),
 ///     bass: VoicingBass::External,
 ///     ..Default::default()
 /// };
-/// assert_eq!(voicing::get_with("Dm7", rootless), ["F3", "A3", "C4", "E4"]);
-/// assert!(voicing::get_with("xx", Default::default()).is_empty());
+/// assert_eq!(voicing::get("Dm7", rootless), ["F3", "A3", "C4", "E4"]);
+/// assert!(voicing::get("xx", Default::default()).is_empty());
 /// ```
-pub fn get_with(chord: &str, options: VoicingOptions) -> Vec<String> {
+pub fn get(chord: &str, options: VoicingOptions) -> Vec<String> {
     rank_voicings(chord, options)
         .into_iter()
         .next()
         .map(|(notes, _)| notes)
         .unwrap_or_default()
+}
+
+/// Get every voicing of a chord that fits the options, best first. It is
+/// [`search`].
+///
+/// ```rust
+/// # #![allow(deprecated)]
+/// use tonal_rs::voicing;
+/// assert_eq!(
+///     voicing::search_with("C7", Default::default()),
+///     voicing::search("C7", Default::default())
+/// );
+/// ```
+#[deprecated(note = "use `voicing::search`, which takes the same options")]
+pub fn search_with(chord: &str, options: VoicingOptions) -> Vec<Vec<String>> {
+    search(chord, options)
+}
+
+/// Get a voicing of a chord. It is [`get`].
+///
+/// ```rust
+/// # #![allow(deprecated)]
+/// use tonal_rs::voicing;
+/// assert_eq!(
+///     voicing::get_with("C7", Default::default()),
+///     voicing::get("C7", Default::default())
+/// );
+/// ```
+#[deprecated(note = "use `voicing::get`, which takes the same options")]
+pub fn get_with(chord: &str, options: VoicingOptions) -> Vec<String> {
+    get(chord, options)
 }
 
 #[cfg(test)]
@@ -764,31 +792,18 @@ mod tests {
 
     #[test]
     fn by_default_the_notes_of_the_symbol_in_root_position() {
-        assert_eq!(
-            get_with("C7", Default::default()),
-            ["C4", "E4", "G4", "Bb4"]
-        );
-        assert_eq!(get_with("C", Default::default()), ["C4", "E4", "G4"]);
-        assert_eq!(
-            get_with("Dm7", Default::default()),
-            ["D3", "F3", "A3", "C4"]
-        );
-        assert_eq!(
-            get_with("Co7", Default::default()),
-            ["C4", "Eb4", "Gb4", "Bbb4"]
-        );
+        assert_eq!(get("C7", Default::default()), ["C4", "E4", "G4", "Bb4"]);
+        assert_eq!(get("C", Default::default()), ["C4", "E4", "G4"]);
+        assert_eq!(get("Dm7", Default::default()), ["D3", "F3", "A3", "C4"]);
+        assert_eq!(get("Co7", Default::default()), ["C4", "Eb4", "Gb4", "Bbb4"]);
     }
 
     #[test]
     fn every_chord_type_the_symbols_notes_spelled_as_the_chord() {
         for kind in chord_type::all() {
-            // its first alias reads as a Cb chord ("Cb9sus")
-            if kind.aliases[0] == "b9sus" {
-                continue;
-            }
             let symbol = format!("C{}", kind.aliases[0]);
             let mut notes = chord::get(symbol.as_str()).unwrap().notes;
-            let voicing = get_with(&symbol, Default::default());
+            let voicing = get(&symbol, Default::default());
             assert_eq!(voicing.len(), notes.len(), "{symbol}");
             notes.sort();
             assert_eq!(pcs(&voicing), notes, "{symbol}");
@@ -813,8 +828,8 @@ mod tests {
                 },
             ] {
                 assert_eq!(
-                    get_with(chord, options.clone()),
-                    search_with(chord, options)
+                    get(chord, options.clone()),
+                    search(chord, options)
                         .into_iter()
                         .next()
                         .unwrap_or_default(),
@@ -826,31 +841,31 @@ mod tests {
 
     #[test]
     fn fewer_voices_keep_the_3rd_7th_and_the_tension_that_names_the_chord() {
-        let get = |chord: &str, options: VoicingOptions| pcs(&get_with(chord, options));
+        let get_pcs = |chord: &str, options: VoicingOptions| pcs(&get(chord, options));
         let n = |count: u32| VoicingOptions {
             voices: voices(count),
             ..Default::default()
         };
-        assert_eq!(get("C7", n(3)), ["Bb", "C", "E"]);
-        assert_eq!(get("C13", n(4)), ["A", "Bb", "C", "E"]);
+        assert_eq!(get_pcs("C7", n(3)), ["Bb", "C", "E"]);
+        assert_eq!(get_pcs("C13", n(4)), ["A", "Bb", "C", "E"]);
         let external = VoicingOptions {
             bass: VoicingBass::External,
             ..n(4)
         };
-        assert_eq!(get("C13", external), ["A", "Bb", "D", "E"]);
+        assert_eq!(get_pcs("C13", external), ["A", "Bb", "D", "E"]);
     }
 
     #[test]
     fn rootless_voicings_in_a_ii_v_i() {
-        let ii = get_with("Dm7", jazz());
-        let v = get_with(
+        let ii = get("Dm7", jazz());
+        let v = get(
             "G7",
             VoicingOptions {
                 previous: Some(ii.clone()),
                 ..jazz()
             },
         );
-        let i = get_with(
+        let i = get(
             "Cmaj7",
             VoicingOptions {
                 previous: Some(v.clone()),
@@ -868,7 +883,7 @@ mod tests {
             bass: VoicingBass::Root,
             ..Default::default()
         };
-        let voicing = get_with(
+        let voicing = get(
             "C7",
             VoicingOptions {
                 voices: voices(3),
@@ -876,7 +891,7 @@ mod tests {
             },
         );
         assert_eq!(voicing, ["C2", "Bb3", "E4", "G4"]);
-        let all = search_with("Dm7", root);
+        let all = search("Dm7", root);
         assert!(!all.is_empty());
         for v in all {
             assert_eq!(pc(&v[0]), "D");
@@ -890,7 +905,7 @@ mod tests {
             bass: VoicingBass::External,
             ..Default::default()
         };
-        let all = search_with("G7", external.clone());
+        let all = search("G7", external.clone());
         assert!(!all.is_empty());
         for v in all {
             assert!(!pcs(&v).contains(&"G".to_string()));
@@ -899,17 +914,14 @@ mod tests {
             voices: voices(3),
             ..external
         };
-        assert_eq!(get_with("Cm7b5", three), ["Bb3", "Eb4", "Gb4"]);
+        assert_eq!(get("Cm7b5", three), ["Bb3", "Eb4", "Gb4"]);
     }
 
     #[test]
     fn slash_chords_have_their_bass_at_the_bottom() {
-        assert_eq!(get_with("C/E", Default::default()), ["E3", "G3", "C4"]);
-        assert_eq!(
-            get_with("C7/E", Default::default()),
-            ["E3", "G3", "Bb3", "C4"]
-        );
-        assert_eq!(pc(&get_with("C/D", Default::default())[0]), "D");
+        assert_eq!(get("C/E", Default::default()), ["E3", "G3", "C4"]);
+        assert_eq!(get("C7/E", Default::default()), ["E3", "G3", "Bb3", "C4"]);
+        assert_eq!(pc(&get("C/D", Default::default())[0]), "D");
     }
 
     #[test]
@@ -918,16 +930,13 @@ mod tests {
             degrees: Some(s(list)),
             ..Default::default()
         };
-        assert_eq!(
-            pcs(&get_with("C7", degrees(&["3", "7", "9"]))),
-            ["Bb", "D", "E"]
-        );
-        assert_eq!(pcs(&get_with("Cm7", degrees(&["3", "7"]))), ["Bb", "Eb"]);
+        assert_eq!(pcs(&get("C7", degrees(&["3", "7", "9"]))), ["Bb", "D", "E"]);
+        assert_eq!(pcs(&get("Cm7", degrees(&["3", "7"]))), ["Bb", "Eb"]);
     }
 
     #[test]
     fn a_fixed_top_note_doubled_below_when_there_are_voices_left() {
-        let voicing = get_with(
+        let voicing = get(
             "C6",
             VoicingOptions {
                 voices: voices(5),
@@ -937,7 +946,7 @@ mod tests {
         );
         assert_eq!(voicing.last().unwrap(), "A4");
         assert_eq!(voicing.iter().filter(|n| pc(n) == "A").count(), 2);
-        let dm7 = get_with(
+        let dm7 = get(
             "Dm7",
             VoicingOptions {
                 top: Some(Top::Note("C5".to_string())),
@@ -953,7 +962,7 @@ mod tests {
             .iter()
             .map(|(l, h)| (l.to_string(), h.to_string()))
             .collect();
-        let voicing = get_with(
+        let voicing = get(
             "Dm7",
             VoicingOptions {
                 voices: Some(Voices::Ranges(ranges.clone())),
@@ -974,18 +983,18 @@ mod tests {
             ..Default::default()
         };
         let c5 = midi("C5");
-        let below = search_with("Cmaj7", anchor("C5", AnchorMode::Below));
+        let below = search("Cmaj7", anchor("C5", AnchorMode::Below));
         assert!(!below.is_empty());
         for v in below {
             assert!(*midis(&v).last().unwrap() <= c5);
         }
-        let duck = search_with("Cmaj7", anchor("C5", AnchorMode::Duck));
+        let duck = search("Cmaj7", anchor("C5", AnchorMode::Duck));
         assert!(!duck.is_empty());
         for v in duck {
             assert!(*midis(&v).last().unwrap() < c5);
             assert!(!midis(&v).contains(&c5));
         }
-        let above = search_with(
+        let above = search(
             "Cmaj7",
             VoicingOptions {
                 range: range("C3", "C6"),
@@ -996,7 +1005,7 @@ mod tests {
         for v in above {
             assert!(midis(&v)[0] >= midi("C4"));
         }
-        let root = search_with(
+        let root = search(
             "Cmaj7",
             VoicingOptions {
                 range: range("C3", "C6"),
@@ -1011,7 +1020,7 @@ mod tests {
 
     #[test]
     fn low_interval_limits() {
-        let low = search_with(
+        let low = search(
             "C",
             VoicingOptions {
                 range: range("C2", "B2"),
@@ -1019,7 +1028,7 @@ mod tests {
             },
         );
         assert!(!low.contains(&s(&["C2", "E2", "G2"])));
-        let unlimited = search_with(
+        let unlimited = search(
             "C",
             VoicingOptions {
                 range: range("C2", "B2"),
@@ -1032,29 +1041,29 @@ mod tests {
 
     #[test]
     fn invalid_input_gives_an_empty_vector() {
-        assert!(get_with("xx", Default::default()).is_empty());
-        assert!(get_with("", Default::default()).is_empty());
-        assert!(get_with("maj7", Default::default()).is_empty());
+        assert!(get("xx", Default::default()).is_empty());
+        assert!(get("", Default::default()).is_empty());
+        assert!(get("maj7", Default::default()).is_empty());
         let none = VoicingOptions {
             voices: voices(0),
             ..Default::default()
         };
-        assert!(get_with("C", none).is_empty());
+        assert!(get("C", none).is_empty());
         let no_ranges = VoicingOptions {
             voices: Some(Voices::Ranges(vec![])),
             ..Default::default()
         };
-        assert!(get_with("C", no_ranges).is_empty());
+        assert!(get("C", no_ranges).is_empty());
         let invalid = VoicingOptions {
             range: range("x", "y"),
             ..Default::default()
         };
-        assert!(get_with("C", invalid).is_empty());
+        assert!(get("C", invalid).is_empty());
         let narrow = VoicingOptions {
             range: range("C4", "D4"),
             ..Default::default()
         };
-        assert!(search_with("C", narrow).is_empty());
+        assert!(search("C", narrow).is_empty());
     }
 
     // a bass part on slash chords
@@ -1065,9 +1074,9 @@ mod tests {
             bass: VoicingBass::Root,
             ..Default::default()
         };
-        assert_eq!(get_with("C/E", root()), ["E2", "G3", "C4"]);
-        assert_eq!(get_with("Dm7/C", root())[0], "C2");
-        assert_eq!(get_with("C/G", root())[0], "G2");
+        assert_eq!(get("C/E", root()), ["E2", "G3", "C4"]);
+        assert_eq!(get("Dm7/C", root())[0], "C2");
+        assert_eq!(get("C/G", root())[0], "G2");
     }
 
     #[test]
@@ -1080,7 +1089,7 @@ mod tests {
                 if note.is_empty() || !notes.contains(&note) {
                     continue;
                 }
-                let voicing = get_with(
+                let voicing = get(
                     &format!("{symbol}/{note}"),
                     VoicingOptions {
                         voices: voices(4),
@@ -1100,7 +1109,7 @@ mod tests {
     #[test]
     fn named_spacings() {
         let spaced = |chord: &str, spacing: VoicingSpacing| {
-            get_with(
+            get(
                 chord,
                 VoicingOptions {
                     spacing: Some(spacing),
@@ -1125,7 +1134,7 @@ mod tests {
             spaced("Cmaj7", VoicingSpacing::Drop24),
             ["C3", "G3", "E4", "B4"]
         );
-        let block = get_with(
+        let block = get(
             "C6",
             VoicingOptions {
                 spacing: Some(VoicingSpacing::Block),
@@ -1157,7 +1166,7 @@ mod tests {
                     range: range("C3", "C6"),
                     ..Default::default()
                 };
-                for v in search_with(chord, options) {
+                for v in search(chord, options) {
                     let notes: Vec<&str> = v.iter().map(String::as_str).collect();
                     let analysis = analyze(&notes, Some(chord)).unwrap();
                     if *spacing == VoicingSpacing::Close {
@@ -1186,7 +1195,7 @@ mod tests {
             range: range("C3", "D5"),
             ..Default::default()
         };
-        let v = get_with("Cmaj7", options.clone());
+        let v = get("Cmaj7", options.clone());
         assert_eq!(v, ["C3", "G3", "B3", "D4", "E4"]);
         // also a drop 3 of five voices, the name analyze gives first
         let notes: Vec<&str> = v.iter().map(String::as_str).collect();
@@ -1194,7 +1203,7 @@ mod tests {
             analyze(&notes, Some("Cmaj7")).unwrap().spacing,
             Some(VoicingSpacing::Drop3)
         );
-        let all = search_with("Cmaj7", options);
+        let all = search("Cmaj7", options);
         assert!(!all.is_empty());
         for w in all {
             assert_eq!(pc(&w[0]), "C");
@@ -1204,7 +1213,7 @@ mod tests {
 
     #[test]
     fn steps_with_note_patterns() {
-        let voicing = get_with("Dm7", Default::default());
+        let voicing = get("Dm7", Default::default());
         assert_eq!(voicing, ["D3", "F3", "A3", "C4"]);
         let notes: Vec<&str> = voicing.iter().map(String::as_str).collect();
         assert_eq!(
@@ -1221,10 +1230,10 @@ mod tests {
             template: template("rootless"),
             ..Default::default()
         };
-        assert_eq!(get_with("Dm7", rootless()), ["F3", "A3", "C4", "E4"]);
-        assert_eq!(pcs(&get_with("C6", rootless())), ["A", "D", "E", "G"]);
-        assert_eq!(pcs(&get_with("Cm7b5", rootless())), ["Bb", "C", "Eb", "Gb"]);
-        let three: Vec<Vec<String>> = search_with(
+        assert_eq!(get("Dm7", rootless()), ["F3", "A3", "C4", "E4"]);
+        assert_eq!(pcs(&get("C6", rootless())), ["A", "D", "E", "G"]);
+        assert_eq!(pcs(&get("Cm7b5", rootless())), ["Bb", "C", "Eb", "Gb"]);
+        let three: Vec<Vec<String>> = search(
             "G7",
             VoicingOptions {
                 voices: voices(3),
@@ -1238,7 +1247,7 @@ mod tests {
         assert!(three.contains(&s(&["B", "F", "A"])));
         // a triad has no 7th: the template doesn't apply, and the rules voice
         // it
-        assert_eq!(get_with("C", rootless()), get_with("C", Default::default()));
+        assert_eq!(get("C", rootless()), get("C", Default::default()));
     }
 
     #[test]
@@ -1247,19 +1256,10 @@ mod tests {
             template: template(name),
             ..Default::default()
         };
-        assert_eq!(
-            get_with("Dm7", with("so-what")),
-            ["D3", "G3", "C4", "F4", "A4"]
-        );
-        assert_eq!(
-            get_with("C6/9", with("fourths")),
-            ["E3", "A3", "D4", "G4", "C5"]
-        );
-        assert_eq!(
-            pcs_in_order(&get_with("C7", with("shell"))),
-            ["C", "E", "Bb"]
-        );
-        let guide_tones = search_with(
+        assert_eq!(get("Dm7", with("so-what")), ["D3", "G3", "C4", "F4", "A4"]);
+        assert_eq!(get("C6/9", with("fourths")), ["E3", "A3", "D4", "G4", "C5"]);
+        assert_eq!(pcs_in_order(&get("C7", with("shell"))), ["C", "E", "Bb"]);
+        let guide_tones = search(
             "Cmaj7",
             VoicingOptions {
                 range: range("C2", "C5"),
@@ -1271,7 +1271,7 @@ mod tests {
 
     #[test]
     fn templates_upper_structures_only_on_dominants() {
-        let v = get_with(
+        let v = get(
             "C7",
             VoicingOptions {
                 template: template("upper-structure-bVI"),
@@ -1290,8 +1290,8 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            get_with("Cmaj7", upper_structure),
-            get_with("Cmaj7", Default::default())
+            get("Cmaj7", upper_structure),
+            get("Cmaj7", Default::default())
         );
     }
 
@@ -1302,13 +1302,13 @@ mod tests {
             range: range("C2", "C5"),
             ..Default::default()
         };
-        assert_eq!(get_with("Dm7", one), ["D3", "F3", "C4", "E4"]);
+        assert_eq!(get("Dm7", one), ["D3", "F3", "C4", "E4"]);
         let forms = VoicingOptions {
             template: Some(Template::Forms(s(&["3-5-7-9"]))),
             range: range("C3", "C5"),
             ..Default::default()
         };
-        assert_eq!(get_with("Dm7", forms), ["F3", "A3", "C4", "E4"]);
+        assert_eq!(get("Dm7", forms), ["F3", "A3", "C4", "E4"]);
     }
 
     #[test]
@@ -1318,7 +1318,7 @@ mod tests {
                 template: template("rootless"),
                 ..Default::default()
             };
-            for v in search_with(chord, options) {
+            for v in search(chord, options) {
                 for w in midis(&v).windows(2) {
                     assert!(w[1] - w[0] < 12, "{chord} {v:?}");
                 }
@@ -1333,7 +1333,7 @@ mod tests {
                 template: template(name),
                 ..Default::default()
             };
-            assert!(get_with("C7", options).is_empty());
+            assert!(get("C7", options).is_empty());
         }
     }
 
@@ -1343,14 +1343,8 @@ mod tests {
             template: template(name),
             ..Default::default()
         };
-        assert_eq!(
-            get_with("G7", with("so-what")),
-            get_with("G7", Default::default())
-        );
-        assert_eq!(
-            get_with("C", with("rootless")),
-            get_with("C", Default::default())
-        );
+        assert_eq!(get("G7", with("so-what")), get("G7", Default::default()));
+        assert_eq!(get("C", with("rootless")), get("C", Default::default()));
     }
 
     // doubling
@@ -1362,13 +1356,13 @@ mod tests {
             ..Default::default()
         };
         let fifths = |v: &Vec<String>| v.iter().filter(|n| pc(n) == "A").count();
-        assert!(search_with("D", four()).iter().any(|v| fifths(v) == 2));
+        assert!(search("D", four()).iter().any(|v| fifths(v) == 2));
         // drop 2 in C3-C5 needs the 5th doubled: F#3 A3 D4 A4
         let drop2 = VoicingOptions {
             spacing: Some(VoicingSpacing::Drop2),
             ..four()
         };
-        assert!(search_with("D", drop2).contains(&s(&["F#3", "A3", "D4", "A4"])));
+        assert!(search("D", drop2).contains(&s(&["F#3", "A3", "D4", "A4"])));
     }
 
     #[test]
@@ -1378,7 +1372,7 @@ mod tests {
             range: range("C3", "C6"),
             ..Default::default()
         };
-        let all = search_with("C", options);
+        let all = search("C", options);
         assert!(!all.is_empty());
         for v in all {
             assert_eq!(v.iter().filter(|n| pc(n) == "E").count(), 1);

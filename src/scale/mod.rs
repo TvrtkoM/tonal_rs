@@ -1109,7 +1109,7 @@ fn chord_symbol(notes: &[String]) -> String {
     };
     let names: Vec<&str> = notes.iter().map(|n| n.as_str()).collect();
     let options = DetectOptions {
-        missing_fifth: Some(false),
+        missing_fifth: false,
         ..Default::default()
     };
     let Some(symbol) = detect_chord(&names, options)

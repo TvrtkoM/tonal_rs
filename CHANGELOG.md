@@ -15,7 +15,7 @@ the next major version.
 
 - `interval::pitch_class` (`-3M` → `6m`), `interval::negate` (`3M` → `-3M`), `interval::abs`
   (`-3M` → `3M`) and `interval::multiply` (`multiply("2M", 3)` → `4A`).
-- `chord_detect::DetectOptions::missing_fifth` (`None` means `true`) and
+- `chord_detect::DetectOptions::missing_fifth` (a `bool`, `true` by default) and
   `chord_detect::DetectOptions::exclude`, a list of chord type names or aliases to leave out:
   `detect(["E", "G", "C"], DetectOptions { exclude: vec!["minor augmented".into()], .. })` is
   `["CM/E"]`.
@@ -112,12 +112,13 @@ the next major version.
     `detect(["Eb", "G", "B", "D"])` starts with `Ebmaj7#5` (was `EbM7b6`).
   - A chord with a third and a seventh but no perfect fifth, with no name of its own, is named
     after the chord with the fifth, with `no5`: `detect(["C", "E", "B"])` is `["Cmaj7no5"]` and
-    `detect(["D", "F", "C"])` is `["Dm7no5"]` (both were `[]`). Use `missing_fifth: Some(false)`
-    to leave them out.
+    `detect(["D", "F", "C"])` is `["Dm7no5"]` (both were `[]`). Use `missing_fifth: false` to
+    leave them out.
   - Every name parses back with `chord::get` to the same notes and bass.
-- **Breaking** `chord_detect::DetectOptions` gains the fields `missing_fifth` and `exclude` and
-  is no longer `Copy`: build it with `DetectOptions { assume_perfect_fifth: true,
-  ..Default::default() }`, and clone it to reuse it.
+- **Breaking** `chord_detect::DetectOptions` gains the fields `missing_fifth` (`true` in
+  `DetectOptions::default()`) and `exclude` and is no longer `Copy`: build it with
+  `DetectOptions { assume_perfect_fifth: true, ..Default::default() }`, and clone it to reuse
+  it.
 - **Breaking** `roman_numeral::tokenize` returns the 5-tuple `(name, acc, roman, chord_type, of)`
   (was a 4-tuple without `of`): take the fifth element too, or ignore it with `_`.
 - **Breaking** `roman_numeral::RomanNumeralParts` gains `pub of: &str`, the degree an applied
@@ -181,12 +182,21 @@ the next major version.
   `"6/32"` are `Compound` (were `Irregular`). Only a lower number of 8 was compound.
 - **Breaking** An additive part of 0 is invalid: `time_signature::get("3+0/8")`, `"0+3/8"` and
   `get(("3+0", "8"))` are `None` (were `Compound`).
+- **Breaking** `voicing::get` takes a `voicing::VoicingOptions` and voices any chord by rules, as
+  `voicing::get_with` does: the dictionary form `get(chord, range, dictionary, voice_leading,
+  last_voicing)` is removed. Use `get(chord, VoicingOptions { range, previous, .. })`, or
+  `voicing::get_default(chord)` for the default dictionary voicing.
+- **Breaking** `voicing::search` takes a `voicing::VoicingOptions` and returns every voicing that
+  fits by rules, best first, as `voicing::search_with` does: the dictionary form `search(chord,
+  range, dictionary)` is removed. Use `search(chord, VoicingOptions { range, .. })`.
 
 ### Deprecated
 
 - `roman_numeral::tokenize_applied`: use `roman_numeral::tokenize`, which returns the same
   5-tuple.
 - `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
+- `voicing::get_with` and `voicing::search_with`: use `voicing::get` and `voicing::search`, which
+  take the same options.
 
 ## [1.10.0] - 2026-12-28
 

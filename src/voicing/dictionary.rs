@@ -1,9 +1,7 @@
-//! Generate chord voicings — concrete note arrangements of a chord.
+//! Chord voicings from a [`VoicingDictionary`].
 //!
-//! [`search`] returns every voicing of a chord that fits within a note range,
-//! using a [`VoicingDictionary`]. [`get`] picks one voicing (optionally via
-//! voice leading from a previous voicing) and [`sequence`] voices a whole
-//! progression. [`get_default`] uses sensible defaults.
+//! [`sequence`] voices a whole progression with a dictionary, and
+//! [`get_default`] voices one chord with the default range and dictionary.
 
 #[allow(deprecated)]
 use crate::voice_leading::{VoiceLeadingFunction, top_note_diff};
@@ -13,21 +11,13 @@ use crate::{chord, interval, note, range};
 /// The default note range for voicings (`C3` to `C5`).
 pub const DEFAULT_RANGE: &[&str] = &["C3", "C5"];
 
-/// Find all voicings of a chord that fit within a note range.
-///
-/// Returns an empty vector if the chord is not in the dictionary.
-///
-/// ```rust
-/// # #![allow(deprecated)]
-/// use tonal_rs::voicing;
-/// use tonal_rs::voicing_dictionary::TRIADS;
-/// let voicings = voicing::search("C", &["C3", "C5"], TRIADS);
-/// assert_eq!(voicings[0], ["C3", "E3", "G3"]);
-/// ```
-#[deprecated(
-    note = "Use the options form: voicing::get_with(chord, VoicingOptions { range, previous, .. })"
-)]
-pub fn search(chord: &str, range: &[&str], dictionary: &VoicingDictionary) -> Vec<Vec<String>> {
+/// Find all voicings of a chord in the dictionary that fit within a note
+/// range, or an empty vector if the chord is not in the dictionary.
+pub(crate) fn search(
+    chord: &str,
+    range: &[&str],
+    dictionary: &VoicingDictionary,
+) -> Vec<Vec<String>> {
     let (tonic, symbol, _) = chord::tokenize(chord);
 
     let Some(sets) = voicing_dictionary::lookup(&symbol, dictionary) else {
@@ -85,25 +75,11 @@ fn render_voicing(start: &str, relative: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Get a single voicing of a chord.
-///
-/// If `last_voicing` is given, `voice_leading` chooses the voicing closest to
-/// it; otherwise the first voicing found is returned. Returns an empty vector
-/// if the chord is not in the dictionary.
-///
-/// ```rust
-/// # #![allow(deprecated)]
-/// use tonal_rs::voicing;
-/// use tonal_rs::voicing_dictionary::LEFTHAND;
-/// use tonal_rs::voice_leading::top_note_diff;
-/// let v = voicing::get("Dm7", &["F3", "A4"], LEFTHAND, top_note_diff, None);
-/// assert_eq!(v, ["F3", "A3", "C4", "E4"]);
-/// ```
-#[deprecated(
-    note = "Use the options form: voicing::get_with(chord, VoicingOptions { range, previous, .. })"
-)]
-#[allow(deprecated)]
-pub fn get(
+/// Get a single voicing of a chord from the dictionary. If `last_voicing` is
+/// given, `voice_leading` chooses the voicing closest to it; otherwise the
+/// first voicing found is returned. Returns an empty vector if the chord is
+/// not in the dictionary.
+pub(crate) fn get(
     chord: &str,
     range: &[&str],
     dictionary: &VoicingDictionary,
@@ -128,7 +104,7 @@ pub fn get(
 /// use tonal_rs::voicing;
 /// assert_eq!(voicing::get_default("Dm7"), ["F3", "A3", "C4", "E4"]);
 /// ```
-#[deprecated(note = "use voicing::get_with(chord, Default::default())")]
+#[deprecated(note = "use voicing::get(chord, Default::default())")]
 #[allow(deprecated)]
 pub fn get_default(chord: &str) -> Vec<String> {
     get(
@@ -153,7 +129,6 @@ pub fn get_default(chord: &str) -> Vec<String> {
 /// let seq = voicing::sequence(&["C", "F", "G"], &["F3", "A4"], TRIADS, top_note_diff, None);
 /// assert_eq!(seq[0], ["C4", "E4", "G4"]);
 /// ```
-#[allow(deprecated)]
 pub fn sequence(
     chords: &[&str],
     range: &[&str],
@@ -178,36 +153,6 @@ mod tests {
     use super::*;
     use crate::voicing_dictionary::{LEFTHAND, TRIADS};
 
-    fn s(list: &[&str]) -> Vec<String> {
-        list.iter().map(|n| (*n).to_string()).collect()
-    }
-
-    #[test]
-    fn test_search_c_major_triad_inversions() {
-        assert_eq!(
-            search("C", &["C3", "C5"], TRIADS),
-            [
-                ["C3", "E3", "G3"],
-                ["C4", "E4", "G4"],
-                ["E3", "G3", "C4"],
-                ["E4", "G4", "C5"],
-                ["G3", "C4", "E4"],
-            ]
-        );
-    }
-
-    #[test]
-    fn test_search_c_maj7_lefthand() {
-        assert_eq!(
-            search("C^7", &["E3", "D5"], LEFTHAND),
-            [
-                ["E3", "G3", "B3", "D4"],
-                ["E4", "G4", "B4", "D5"],
-                ["B3", "D4", "E4", "G4"],
-            ]
-        );
-    }
-
     #[test]
     fn test_search_c69_lefthand_uses_a_natural() {
         assert_eq!(
@@ -222,35 +167,8 @@ mod tests {
     }
 
     #[test]
-    fn test_search_cminor7_custom() {
-        const CUSTOM: &VoicingDictionary = &[("minor7", &["3m 5P 7m 9M", "7m 9M 10m 12P"])];
-        assert_eq!(
-            search("Cminor7", &["Eb3", "D5"], CUSTOM),
-            [
-                ["Eb3", "G3", "Bb3", "D4"],
-                ["Eb4", "G4", "Bb4", "D5"],
-                ["Bb3", "D4", "Eb4", "G4"],
-            ]
-        );
-    }
-
-    #[test]
-    fn test_get() {
+    fn test_get_default() {
         assert_eq!(get_default("Dm7"), ["F3", "A3", "C4", "E4"]);
-
-        assert_eq!(
-            get("Dm7", &["F3", "A4"], LEFTHAND, top_note_diff, None),
-            ["F3", "A3", "C4", "E4"]
-        );
-
-        let last: Vec<String> = ["C4", "E4", "G4", "B4"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(
-            get("Dm7", &["F3", "A4"], LEFTHAND, top_note_diff, Some(&last)),
-            ["C4", "E4", "F4", "A4"]
-        );
     }
 
     #[test]
@@ -262,36 +180,24 @@ mod tests {
     }
 
     #[test]
-    fn legacy_search_and_get_use_the_same_dictionary() {
+    fn legacy_get_default_uses_the_default_dictionary() {
         let all = voicing_dictionary::all();
         for (symbol, _) in all {
             let chord = format!("C{symbol}");
-            let voicings = search(&chord, &["C3", "C5"], all);
+            let voicings = search(&chord, DEFAULT_RANGE, all);
             assert!(!voicings.is_empty(), "{chord}");
-            assert_eq!(
-                get(&chord, &["C3", "C5"], all, top_note_diff, None),
-                voicings[0]
-            );
+            assert_eq!(get_default(&chord), voicings[0]);
         }
     }
 
     #[test]
-    fn legacy_search_finds_seventh_chords() {
-        assert_eq!(
-            search("Cmaj7", &["C3", "C5"], voicing_dictionary::all()),
-            [["E3", "G3", "B3", "D4"], ["B3", "D4", "E4", "G4"]]
-        );
+    fn legacy_get_default_finds_seventh_chords() {
+        assert_eq!(get_default("Cmaj7"), ["E3", "G3", "B3", "D4"]);
     }
 
     #[test]
     fn legacy_no_voicing_gives_an_empty_vector() {
-        let all = voicing_dictionary::all();
-        assert!(search("C13", &["C3", "C5"], all).is_empty());
-        assert!(get("C13", &["C3", "C5"], all, top_note_diff, None).is_empty());
-        let last = s(&["C4", "E4", "G4"]);
-        assert!(get("C13", DEFAULT_RANGE, all, top_note_diff, Some(&last)).is_empty());
-        assert!(get("nope", &["C3", "C5"], all, top_note_diff, None).is_empty());
-        assert!(get("C", &["C3", "C5"], &[], top_note_diff, None).is_empty());
-        assert!(get("C", &["C4", "D4"], all, top_note_diff, None).is_empty());
+        assert!(get_default("C13").is_empty());
+        assert!(get_default("nope").is_empty());
     }
 }

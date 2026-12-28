@@ -16,7 +16,7 @@
 //!
 //! [`top_note_diff`], a [`VoiceLeadingFunction`], only compares top notes. It
 //! is deprecated, as in tonal: [`path`] measures every voice, and
-//! [`voicing::get_with`](crate::voicing::get_with) leads from a previous
+//! [`voicing::get`](crate::voicing::get) leads from a previous
 //! voicing with `previous`.
 
 use crate::note;
@@ -41,7 +41,7 @@ pub type VoiceLeadingFunction = fn(&[Vec<String>], &[String]) -> Vec<String>;
 /// assert_eq!(top_note_diff(&voicings, &last), ["C4", "E4", "F4", "A4"]);
 /// ```
 #[deprecated(
-    note = "it only looks at the top note: use voice_leading::path, or voicing::get_with with previous"
+    note = "it only looks at the top note: use voice_leading::path, or voicing::get with previous"
 )]
 pub fn top_note_diff(voicings: &[Vec<String>], last_voicing: &[String]) -> Vec<String> {
     if last_voicing.is_empty() {

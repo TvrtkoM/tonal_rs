@@ -141,17 +141,35 @@ const NO_FIFTH: f64 = 0.4;
 ///     ["F7sus4/C", "Bbsus24/C", "Cm7add11no5"],
 /// );
 /// ```
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct DetectOptions {
     /// Name chords whose fifth is missing as if they had it, without `no5`:
     /// `["D", "F", "C"]` is `Dm7`.
     pub assume_perfect_fifth: bool,
     /// Find chords with a third and a seventh whose perfect fifth is missing,
-    /// named with `no5` (`["C", "E", "B"]` is `Cmaj7no5`). `None` means
-    /// `true`.
-    pub missing_fifth: Option<bool>,
+    /// named with `no5` (`["C", "E", "B"]` is `Cmaj7no5`). Default `true`.
+    pub missing_fifth: bool,
     /// Chord types to leave out, by name or alias: `["quartal", "m#5"]`.
     pub exclude: Vec<String>,
+}
+
+impl Default for DetectOptions {
+    /// Every option off or empty, except `missing_fifth`, which is `true`.
+    ///
+    /// ```rust
+    /// use tonal_rs::chord_detect::DetectOptions;
+    /// let options = DetectOptions::default();
+    /// assert!(options.missing_fifth);
+    /// assert!(!options.assume_perfect_fifth);
+    /// assert!(options.exclude.is_empty());
+    /// ```
+    fn default() -> Self {
+        Self {
+            assume_perfect_fifth: false,
+            missing_fifth: true,
+            exclude: Vec::new(),
+        }
+    }
 }
 
 fn find_matches(notes: &[&str], weight: f64, options: &DetectOptions) -> Vec<FoundChord> {
@@ -246,7 +264,7 @@ fn find_matches(notes: &[&str], weight: f64, options: &DetectOptions) -> Vec<Fou
         // A chord with a third and a seventh is often played without its
         // perfect fifth: C E B is Cmaj7no5. Notes with a name of their own
         // keep it
-        if options.missing_fifth != Some(false) && !options.assume_perfect_fifth && no_match {
+        if options.missing_fifth && !options.assume_perfect_fifth && no_match {
             let fifth = add_perfect_fifth(mode);
             let without_fifth: Vec<&ChordType> = all()
                 .iter()
@@ -306,7 +324,7 @@ fn bass_first(source: &[&str]) -> Vec<String> {
 /// [`chord::get`](crate::chord::get).
 ///
 /// See [`DetectOptions`] to name those chords without `no5`
-/// (`assume_perfect_fifth`), leave them out (`missing_fifth: Some(false)`), or
+/// (`assume_perfect_fifth`), leave them out (`missing_fifth: false`), or
 /// leave out chord types (`exclude`).
 ///
 /// ```rust
@@ -349,7 +367,7 @@ mod tests {
         )
     }
 
-    fn without(exclude: &[&str], missing_fifth: Option<bool>) -> DetectOptions {
+    fn without(exclude: &[&str], missing_fifth: bool) -> DetectOptions {
         DetectOptions {
             exclude: exclude.iter().map(|s| s.to_string()).collect(),
             missing_fifth,
@@ -392,7 +410,7 @@ mod tests {
         );
         // they go after inversions with every note
         assert_eq!(
-            detect(&["C", "F", "Bb", "Eb"], without(&["quartal"], None)),
+            detect(&["C", "F", "Bb", "Eb"], without(&["quartal"], true)),
             ["F7sus4/C", "Bbsus24/C", "Cm7add11no5"]
         );
         // triads and chords without seventh need their fifth
@@ -402,15 +420,9 @@ mod tests {
 
     #[test]
     fn test_missing_fifth_false_only_names_listed_types() {
-        assert!(detect(&["C", "E", "B"], without(&[], Some(false))).is_empty());
-        assert_eq!(
-            detect(&["C", "E", "Bb"], without(&[], Some(false))),
-            ["C7no5"]
-        );
-        assert_eq!(
-            detect(&["C", "E", "B"], without(&[], Some(true))),
-            ["Cmaj7no5"]
-        );
+        assert!(detect(&["C", "E", "B"], without(&[], false)).is_empty());
+        assert_eq!(detect(&["C", "E", "Bb"], without(&[], false)), ["C7no5"]);
+        assert_eq!(detect(&["C", "E", "B"], without(&[], true)), ["Cmaj7no5"]);
     }
 
     #[test]
@@ -478,15 +490,15 @@ mod tests {
     #[test]
     fn test_exclude_chord_types() {
         assert_eq!(
-            detect(&["C", "F", "Bb", "Eb"], without(&["quartal"], Some(false))),
+            detect(&["C", "F", "Bb", "Eb"], without(&["quartal"], false)),
             ["F7sus4/C", "Bbsus24/C"]
         );
         assert_eq!(
-            detect(&["C", "F", "Bb", "Eb"], without(&["4"], Some(false))),
+            detect(&["C", "F", "Bb", "Eb"], without(&["4"], false)),
             ["F7sus4/C", "Bbsus24/C"]
         );
         assert_eq!(
-            detect(&["E", "G", "C"], without(&["minor augmented"], None)),
+            detect(&["E", "G", "C"], without(&["minor augmented"], true)),
             ["CM/E"]
         );
     }
