@@ -188,6 +188,28 @@ the next major version.
   5-tuple.
 - `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
 
+## [1.9.0] - 2026-12-28
+
+### Added
+
+- `voicing::analyze(notes, chord)` describes a voicing as a `voicing::VoicingAnalysis` (`notes`
+  from the bottom, `bass`, `top`, `span`, `steps`, `spacing`, `degrees`):
+  `analyze(&["G3", "C4", "E4", "B4"], Some("Cmaj7"))` has spacing `drop2`, steps `[2, 1, 2]` and
+  degrees `5 1 3 7`. A voicing that is empty or has a note without octave gives `None`.
+- `voicing::VoicingSpacing` (`Close`, `Open`, `Drop2`, `Drop3`, `Drop24`, `Spread`, `Block`,
+  `Steps`), which displays and parses as tonal's names (`"drop24"`), and the type alias
+  `voicing::NoteRange`.
+- `voicing::invert(notes, n)` moves every voice `n` chord steps along the voicing's own notes,
+  keeping its spacing (`["C4", "G4", "E5"]` becomes `["E4", "C5", "G5"]`).
+- `voicing::drop(notes, voices)` lowers voices, counted from the top, an octave
+  (`drop(&["C4", "E4", "G4", "B4"], &[2])` is `["G3", "C4", "E4", "B4"]`).
+- `voicing::steps(notes)` returns a function from a position to a note of the voicing, repeating
+  it above and below itself, so a note pattern plays over it (`[0, 1, 2, 3]` over
+  `["C4", "E4", "G4"]` is `C4 E4 G4 C5`).
+- `voicing::templates()` lists the names of the voicing templates: `shell`, `guide-tones`,
+  `rootless`, `rootless-spread`, `so-what`, `fourths`, `upper-structure` and its variants, and
+  `triad-over-root`.
+
 ## [1.8.0] - 2026-12-09
 
 ### Added
