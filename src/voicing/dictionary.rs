@@ -210,7 +210,10 @@ mod tests {
             ["F3", "A3", "C4", "E4"]
         );
 
-        let last: Vec<String> = ["C4", "E4", "G4", "B4"].iter().map(|s| s.to_string()).collect();
+        let last: Vec<String> = ["C4", "E4", "G4", "B4"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert_eq!(
             get("Dm7", &["F3", "A4"], LEFTHAND, top_note_diff, Some(&last)),
             ["C4", "E4", "F4", "A4"]
@@ -221,11 +224,7 @@ mod tests {
     fn test_sequence() {
         assert_eq!(
             sequence(&["C", "F", "G"], &["F3", "A4"], TRIADS, top_note_diff, None),
-            [
-                ["C4", "E4", "G4"],
-                ["A3", "C4", "F4"],
-                ["B3", "D4", "G4"],
-            ]
+            [["C4", "E4", "G4"], ["A3", "C4", "F4"], ["B3", "D4", "G4"],]
         );
     }
 }

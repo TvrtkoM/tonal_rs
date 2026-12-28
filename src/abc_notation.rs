@@ -186,9 +186,7 @@ mod tests {
 
     #[test]
     fn test_to_abc() {
-        let scientific = [
-            "Abb2", "Bb3", "C4", "D5", "E#6", "F##7", "G#2", "Gb7", "",
-        ];
+        let scientific = ["Abb2", "Bb3", "C4", "D5", "E#6", "F##7", "G#2", "Gb7", ""];
         assert_eq!(
             to_abc(&scientific),
             ["__A,,", "_B,", "C", "d", "^e'", "^^f''", "^G,,", "_g''", ""]
@@ -200,7 +198,9 @@ mod tests {
         let scientific = ["A0", "Bb0", "C0", "D0", "E#0", "F##0", "G#0"];
         assert_eq!(
             to_abc(&scientific),
-            ["A,,,,", "_B,,,,", "C,,,,", "D,,,,", "^E,,,,", "^^F,,,,", "^G,,,,"]
+            [
+                "A,,,,", "_B,,,,", "C,,,,", "D,,,,", "^E,,,,", "^^F,,,,", "^G,,,,"
+            ]
         );
     }
 }
