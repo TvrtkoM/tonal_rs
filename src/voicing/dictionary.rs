@@ -5,6 +5,7 @@
 //! voice leading from a previous voicing) and [`sequence`] voices a whole
 //! progression. [`get_default`] uses sensible defaults.
 
+#[allow(deprecated)]
 use crate::voice_leading::{VoiceLeadingFunction, top_note_diff};
 use crate::voicing_dictionary::{self, VoicingDictionary};
 use crate::{chord, interval, note, range};
@@ -17,11 +18,15 @@ pub const DEFAULT_RANGE: &[&str] = &["C3", "C5"];
 /// Returns an empty vector if the chord is not in the dictionary.
 ///
 /// ```rust
+/// # #![allow(deprecated)]
 /// use tonal_rs::voicing;
 /// use tonal_rs::voicing_dictionary::TRIADS;
 /// let voicings = voicing::search("C", &["C3", "C5"], TRIADS);
 /// assert_eq!(voicings[0], ["C3", "E3", "G3"]);
 /// ```
+#[deprecated(
+    note = "Use the options form: voicing::get_with(chord, VoicingOptions { range, previous, .. })"
+)]
 pub fn search(chord: &str, range: &[&str], dictionary: &VoicingDictionary) -> Vec<Vec<String>> {
     let (tonic, symbol, _) = chord::tokenize(chord);
 
@@ -87,12 +92,17 @@ fn render_voicing(start: &str, relative: &[String]) -> Vec<String> {
 /// if the chord is not in the dictionary.
 ///
 /// ```rust
+/// # #![allow(deprecated)]
 /// use tonal_rs::voicing;
 /// use tonal_rs::voicing_dictionary::LEFTHAND;
 /// use tonal_rs::voice_leading::top_note_diff;
 /// let v = voicing::get("Dm7", &["F3", "A4"], LEFTHAND, top_note_diff, None);
 /// assert_eq!(v, ["F3", "A3", "C4", "E4"]);
 /// ```
+#[deprecated(
+    note = "Use the options form: voicing::get_with(chord, VoicingOptions { range, previous, .. })"
+)]
+#[allow(deprecated)]
 pub fn get(
     chord: &str,
     range: &[&str],
@@ -114,9 +124,12 @@ pub fn get(
 /// Returns an empty vector if the chord is not in the dictionary.
 ///
 /// ```rust
+/// # #![allow(deprecated)]
 /// use tonal_rs::voicing;
 /// assert_eq!(voicing::get_default("Dm7"), ["F3", "A3", "C4", "E4"]);
 /// ```
+#[deprecated(note = "use voicing::get_with(chord, Default::default())")]
+#[allow(deprecated)]
 pub fn get_default(chord: &str) -> Vec<String> {
     get(
         chord,
@@ -133,12 +146,14 @@ pub fn get_default(chord: &str) -> Vec<String> {
 /// Returns one voicing per chord, each led from the previous one.
 ///
 /// ```rust
+/// # #![allow(deprecated)]
 /// use tonal_rs::voicing;
 /// use tonal_rs::voicing_dictionary::TRIADS;
 /// use tonal_rs::voice_leading::top_note_diff;
 /// let seq = voicing::sequence(&["C", "F", "G"], &["F3", "A4"], TRIADS, top_note_diff, None);
 /// assert_eq!(seq[0], ["C4", "E4", "G4"]);
 /// ```
+#[allow(deprecated)]
 pub fn sequence(
     chords: &[&str],
     range: &[&str],
@@ -158,9 +173,14 @@ pub fn sequence(
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::voicing_dictionary::{LEFTHAND, TRIADS};
+
+    fn s(list: &[&str]) -> Vec<String> {
+        list.iter().map(|n| (*n).to_string()).collect()
+    }
 
     #[test]
     fn test_search_c_major_triad_inversions() {
@@ -226,5 +246,39 @@ mod tests {
             sequence(&["C", "F", "G"], &["F3", "A4"], TRIADS, top_note_diff, None),
             [["C4", "E4", "G4"], ["A3", "C4", "F4"], ["B3", "D4", "G4"],]
         );
+    }
+
+    #[test]
+    fn legacy_search_and_get_use_the_same_dictionary() {
+        let all = voicing_dictionary::all();
+        for (symbol, _) in all {
+            let chord = format!("C{symbol}");
+            let voicings = search(&chord, &["C3", "C5"], all);
+            assert!(!voicings.is_empty(), "{chord}");
+            assert_eq!(
+                get(&chord, &["C3", "C5"], all, top_note_diff, None),
+                voicings[0]
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_search_finds_seventh_chords() {
+        assert_eq!(
+            search("Cmaj7", &["C3", "C5"], voicing_dictionary::all()),
+            [["E3", "G3", "B3", "D4"], ["B3", "D4", "E4", "G4"]]
+        );
+    }
+
+    #[test]
+    fn legacy_no_voicing_gives_an_empty_vector() {
+        let all = voicing_dictionary::all();
+        assert!(search("C13", &["C3", "C5"], all).is_empty());
+        assert!(get("C13", &["C3", "C5"], all, top_note_diff, None).is_empty());
+        let last = s(&["C4", "E4", "G4"]);
+        assert!(get("C13", DEFAULT_RANGE, all, top_note_diff, Some(&last)).is_empty());
+        assert!(get("nope", &["C3", "C5"], all, top_note_diff, None).is_empty());
+        assert!(get("C", &["C3", "C5"], &[], top_note_diff, None).is_empty());
+        assert!(get("C", &["C4", "D4"], all, top_note_diff, None).is_empty());
     }
 }

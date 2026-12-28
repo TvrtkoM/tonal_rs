@@ -14,8 +14,10 @@
 //! A [`VoiceLeadingMetric`] says how the motion of the voices adds up: the sum
 //! of the moves (the default), their Euclidean size or the largest move.
 //!
-//! [`top_note_diff`], a [`VoiceLeadingFunction`], only compares top notes:
-//! [`path`] measures every voice.
+//! [`top_note_diff`], a [`VoiceLeadingFunction`], only compares top notes. It
+//! is deprecated, as in tonal: [`path`] measures every voice, and
+//! [`voicing::get_with`](crate::voicing::get_with) leads from a previous
+//! voicing with `previous`.
 
 use crate::note;
 
@@ -29,6 +31,7 @@ pub type VoiceLeadingFunction = fn(&[Vec<String>], &[String]) -> Vec<String>;
 /// distance) to the top note of `last_voicing`.
 ///
 /// ```rust
+/// # #![allow(deprecated)]
 /// use tonal_rs::voice_leading::top_note_diff;
 /// let voicings = vec![
 ///     vec!["F3".to_string(), "A3".to_string(), "C4".to_string(), "E4".to_string()],
@@ -37,6 +40,9 @@ pub type VoiceLeadingFunction = fn(&[Vec<String>], &[String]) -> Vec<String>;
 /// let last = vec!["C4".to_string(), "E4".to_string(), "G4".to_string(), "B4".to_string()];
 /// assert_eq!(top_note_diff(&voicings, &last), ["C4", "E4", "F4", "A4"]);
 /// ```
+#[deprecated(
+    note = "it only looks at the top note: use voice_leading::path, or voicing::get_with with previous"
+)]
 pub fn top_note_diff(voicings: &[Vec<String>], last_voicing: &[String]) -> Vec<String> {
     if last_voicing.is_empty() {
         return voicings.first().cloned().unwrap_or_default();
@@ -664,6 +670,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn test_top_note_diff() {
         let voicings = [
             voicing(&["F3", "A3", "C4", "E4"]),
@@ -675,6 +682,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn top_note_diff_ties_and_empty() {
         let voicings = [
             voicing(&["A3", "B4"]),

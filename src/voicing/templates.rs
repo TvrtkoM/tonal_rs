@@ -166,7 +166,6 @@ pub fn templates() -> Vec<&'static str> {
 }
 
 /// Where the forms of a template come from.
-#[allow(dead_code)]
 pub(crate) enum TemplateSource<'a> {
     /// The name of a template in the catalogue, or a single form (a name with a
     /// digit in it).
@@ -176,7 +175,6 @@ pub(crate) enum TemplateSource<'a> {
 }
 
 /// One degree of a resolved form.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FormNote {
     /// The degree name, such as `"b3"`.
@@ -188,7 +186,6 @@ pub(crate) struct FormNote {
 }
 
 /// A note placed in a range.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Placed {
     pub name: String,
@@ -198,7 +195,7 @@ pub(crate) struct Placed {
 }
 
 /// The number a degree ends with: `"b13"` is 13.
-fn degree_num(degree: &str) -> Option<u64> {
+pub(crate) fn degree_num(degree: &str) -> Option<u64> {
     let start = degree
         .rfind(|c: char| !c.is_ascii_digit())
         .map_or(0, |i| i + 1);
@@ -207,7 +204,6 @@ fn degree_num(degree: &str) -> Option<u64> {
 
 /// The note of each degree of a template form for a chord, or `None` when the
 /// form doesn't apply (a plain degree from 1 to 7 the chord doesn't have).
-#[allow(dead_code)]
 pub(crate) fn resolve_form(symbol: &str, form: &str) -> Option<Vec<FormNote>> {
     let own = chord::formula(symbol);
     let mut result = vec![];
@@ -245,7 +241,6 @@ pub(crate) fn resolve_form(symbol: &str, form: &str) -> Option<Vec<FormNote>> {
 }
 
 /// The forms of a template for a chord family.
-#[allow(dead_code)]
 pub(crate) fn template_forms(template: TemplateSource<'_>, family: &str) -> Vec<String> {
     let name = match template {
         TemplateSource::Forms(list) => return list.to_vec(),
@@ -288,7 +283,6 @@ fn at(pc: &str, midi: i32, degree: &str) -> Option<Placed> {
 /// Place a resolved form: the first note at every octave in the range, each
 /// next note at the nearest pitch above the one below; after a `|`, also an
 /// octave higher (the right hand can start above the left hand's top note).
-#[allow(dead_code)]
 pub(crate) fn place_form(form: &[FormNote], low: i32, high: i32) -> Vec<Vec<Placed>> {
     let Some(first) = form.first() else {
         return vec![];

@@ -11,6 +11,38 @@ the next major version.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-28
+
+### Added
+
+- `voicing::get_with(chord, VoicingOptions)` voices any chord by rules: by default the notes of
+  the symbol in root position near the middle of `C3`–`C5` (`get_with("C7", Default::default())`
+  is `["C4", "E4", "G4", "Bb4"]`), with a slash chord's bass at the bottom. It returns `[]` for an
+  invalid chord or when no voicing fits.
+- `voicing::search_with(chord, VoicingOptions)` returns every voicing that fits, best first, ranked
+  by a cost of the voice leading from `previous` (or the distance from `anchor`, or the register),
+  inversion, spacing, minor 9ths, the lowest voice of rootless voicings and tensions below chord
+  tones. `get_with` is its first result.
+- `voicing::VoicingOptions` (`voices`, `extensions`, `bass`, `range`, `bass_range`, `top`,
+  `degrees`, `anchor`, `mode`, `previous`, `metric`, `low_intervals`, `template`, `spacing`), with
+  the enums `voicing::Voices` (`Count`, `Ranges`), `voicing::Extensions` (`Degrees`,
+  `Available`), `voicing::VoicingBass` (`None`, `Root`, `External`), `voicing::Top` (`Note`,
+  `Range`), `voicing::AnchorMode` (`Below`, `Above`, `Duck`, `Root`) and `voicing::Template`
+  (`Name`, `Forms`). `VoicingBass` and `AnchorMode` display as tonal's names (`"external"`).
+  A rootless ii-V-I: `get_with("Dm7", VoicingOptions { voices: Some(Voices::Count(4)),
+  extensions: Some(Extensions::Available), bass: VoicingBass::External, .. })` is
+  `["F3", "A3", "C4", "E4"]`, and `G7` with that as `previous` is `["F3", "A3", "B3", "E4"]`.
+
+### Deprecated
+
+- `voicing::get` and `voicing::search`, the dictionary voicings: use the options form,
+  `voicing::get_with(chord, VoicingOptions { range, previous, .. })` and `voicing::search_with`.
+  Their results don't change.
+- `voicing::get_default`: use `voicing::get_with(chord, Default::default())`, which voices any
+  chord (`Dm7` is `["D3", "F3", "A3", "C4"]` there, `["F3", "A3", "C4", "E4"]` here).
+- `voice_leading::top_note_diff`, which only looks at the top note: use `voice_leading::path`, or
+  `voicing::get_with` with `previous`.
+
 ## [1.9.0] - 2026-12-28
 
 ### Added
