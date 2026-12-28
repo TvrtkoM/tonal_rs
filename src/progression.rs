@@ -236,7 +236,10 @@ mod tests {
     fn test_concrete() {
         assert_eq!(in_c("I IIm7 V7"), ["C", "Dm7", "G7"]);
         assert_eq!(in_c("Imaj7 2 IIIm7"), ["Cmaj7", "", "Em7"]);
-        assert_eq!(in_c("I II III IV V VI VII"), ["C", "D", "E", "F", "G", "A", "B"]);
+        assert_eq!(
+            in_c("I II III IV V VI VII"),
+            ["C", "D", "E", "F", "G", "A", "B"]
+        );
         assert_eq!(
             in_c("bI bII bIII bIV bV bVI bVII"),
             ["Cb", "Db", "Eb", "Fb", "Gb", "Ab", "Bb"]

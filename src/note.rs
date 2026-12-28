@@ -787,7 +787,10 @@ mod tests {
 
     #[test]
     fn test_sorted_names() {
-        assert_eq!(sorted_names(&words("c f g a b h j"), None), words("C F G A B"));
+        assert_eq!(
+            sorted_names(&words("c f g a b h j"), None),
+            words("C F G A B")
+        );
         assert_eq!(
             sorted_names(&words("c f g a b h j j h b a g f c"), None),
             words("C C F F G G A A B B")
@@ -1027,10 +1030,7 @@ mod tests {
     fn test_transpose_by() {
         assert_eq!(transpose_by("5P")("C4"), "G4");
         let f = transpose_by("5P");
-        assert_eq!(
-            ["C", "D", "E"].map(&f),
-            ["G", "A", "B"].map(String::from)
-        );
+        assert_eq!(["C", "D", "E"].map(&f), ["G", "A", "B"].map(String::from));
     }
 
     #[test]

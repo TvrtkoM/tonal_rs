@@ -54,12 +54,7 @@ pub(crate) fn tokenize(s: &str) -> (String, String, String, String) {
             c[3].to_string(),
             c[4].to_string(),
         ),
-        None => (
-            String::new(),
-            String::new(),
-            String::new(),
-            String::new(),
-        ),
+        None => (String::new(), String::new(), String::new(), String::new()),
     }
 }
 
