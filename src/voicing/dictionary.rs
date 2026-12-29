@@ -1,10 +1,11 @@
-//! Chord voicings from a [`VoicingDictionary`].
+//! The deprecated voicings from a dictionary.
 //!
 //! [`sequence`] voices a whole progression with a dictionary, and
 //! [`get_default`] voices one chord with the default range and dictionary.
 
 #[allow(deprecated)]
 use crate::voice_leading::{VoiceLeadingFunction, top_note_diff};
+#[allow(deprecated)]
 use crate::voicing_dictionary::{self, VoicingDictionary};
 use crate::{chord, interval, note, range};
 
@@ -13,6 +14,7 @@ pub const DEFAULT_RANGE: &[&str] = &["C3", "C5"];
 
 /// Find all voicings of a chord in the dictionary that fit within a note
 /// range, or an empty vector if the chord is not in the dictionary.
+#[allow(deprecated)]
 pub(crate) fn search(
     chord: &str,
     range: &[&str],
@@ -79,6 +81,7 @@ fn render_voicing(start: &str, relative: &[String]) -> Vec<String> {
 /// given, `voice_leading` chooses the voicing closest to it; otherwise the
 /// first voicing found is returned. Returns an empty vector if the chord is
 /// not in the dictionary.
+#[allow(deprecated)]
 pub(crate) fn get(
     chord: &str,
     range: &[&str],
@@ -129,6 +132,8 @@ pub fn get_default(chord: &str) -> Vec<String> {
 /// let seq = voicing::sequence(&["C", "F", "G"], &["F3", "A4"], TRIADS, top_note_diff, None);
 /// assert_eq!(seq[0], ["C4", "E4", "G4"]);
 /// ```
+#[deprecated(note = "Use the options form: voicing::sequence_with(chords, SequenceOptions { .. })")]
+#[allow(deprecated)]
 pub fn sequence(
     chords: &[&str],
     range: &[&str],
@@ -153,6 +158,10 @@ mod tests {
     use super::*;
     use crate::voicing_dictionary::{LEFTHAND, TRIADS};
 
+    fn s(list: &[&str]) -> Vec<String> {
+        list.iter().map(|n| (*n).to_string()).collect()
+    }
+
     #[test]
     fn test_search_c69_lefthand_uses_a_natural() {
         assert_eq!(
@@ -176,6 +185,25 @@ mod tests {
         assert_eq!(
             sequence(&["C", "F", "G"], &["F3", "A4"], TRIADS, top_note_diff, None),
             [["C4", "E4", "G4"], ["A3", "C4", "F4"], ["B3", "D4", "G4"],]
+        );
+    }
+
+    #[test]
+    fn legacy_sequence_all_chords_without_voicing() {
+        let all = voicing_dictionary::all();
+        assert_eq!(
+            sequence(&["C13", "nope"], DEFAULT_RANGE, all, top_note_diff, None),
+            [s(&[]), s(&[])]
+        );
+        assert!(sequence(&[], DEFAULT_RANGE, all, top_note_diff, None).is_empty());
+    }
+
+    #[test]
+    fn legacy_sequence_leading_empty_voicing() {
+        assert_eq!(
+            sequence(&["C13", "C"], &["F3", "A4"], TRIADS, top_note_diff, None),
+            // the same as the first chord of a sequence
+            [s(&[]), s(&["C4", "E4", "G4"])]
         );
     }
 

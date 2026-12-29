@@ -58,7 +58,8 @@ Functionality is grouped into modules that mirror the tonal packages:
 - `key` — major and minor keys, their chords, and chord analysis in a key
 - `pcset` — pitch-class sets and set-theory operations
 - `roman_numeral`, `progression` — roman numeral analysis and chord progressions
-- `voicing`, `voicing_dictionary`, `voice_leading` — chord voicings
+- `voicing`, `voice_leading` — chord voicings and progressions of them
+  (`voicing_dictionary` is deprecated)
 - `midi`, `range`, `collection` — MIDI conversions, ranges and array helpers
 - `duration_value`, `rhythm_pattern`, `time_signature` — rhythmic values
 - `abc_notation`, `notation_scientific` — notation format conversions
