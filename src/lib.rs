@@ -21,7 +21,8 @@
 //! - [`midi`], [`pitch_distance`] — MIDI conversions and note/interval arithmetic.
 //! - [`pcset`] — pitch-class sets and set-theory operations.
 //! - [`roman_numeral`], [`progression`] — roman numeral analysis and chord progressions.
-//! - [`voicing`], [`voicing_dictionary`], [`voice_leading`] — chord voicings.
+//! - [`voicing`], [`voice_leading`] — chord voicings and progressions of them
+//!   ([`voicing_dictionary`] is deprecated).
 //! - [`range`], [`collection`] — note ranges and array helpers.
 //! - [`duration_value`], [`rhythm_pattern`], [`time_signature`] — rhythmic values.
 //! - [`abc_notation`], [`notation_scientific`] — notation format conversions.
