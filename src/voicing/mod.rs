@@ -6,7 +6,7 @@
 //! - [`get`] gives the best voicing of a chord.
 //! - [`search`] gives every voicing that fits, best first, and explains
 //!   the rules.
-//! - [`sequence_with`] voices a progression along the smoothest path, and each
+//! - [`sequence`] voices a progression along the smoothest path, and each
 //!   chord ([`VoicingChord`]) can have its own options.
 //!
 //! [`VoicingOptions`] chooses the number of voices, the tensions, who plays the
@@ -23,7 +23,7 @@
 //!     ..Default::default()
 //! };
 //! assert_eq!(voicing::get("Dm7", rootless.clone()), ["F3", "A3", "C4", "E4"]);
-//! let ii_v_i = voicing::sequence_with(
+//! let ii_v_i = voicing::sequence(
 //!     &["Dm7".into(), "G7".into(), "Cmaj7".into()],
 //!     SequenceOptions { options: rootless, ..Default::default() },
 //! );
@@ -37,9 +37,8 @@
 //! - [`invert`] and [`drop`] reshape a voicing without leaving its notes.
 //! - [`steps`] reads a voicing by position, so a note pattern plays over it.
 //!
-//! [`sequence`], which takes a range and a dictionary of voicings, and
-//! [`get_default`] are deprecated, as in tonal. They only voice the chords in
-//! the dictionary.
+//! [`get_default`], which only voices the chords of a dictionary, is
+//! deprecated, as in tonal.
 
 mod dictionary;
 mod notes;
@@ -49,7 +48,7 @@ mod templates;
 mod tones;
 
 #[allow(deprecated)]
-pub use dictionary::{DEFAULT_RANGE, get_default, sequence};
+pub use dictionary::get_default;
 pub use notes::{analyze, drop, invert, steps};
 pub use templates::templates;
 
@@ -428,7 +427,7 @@ impl Default for VoicingOptions {
     }
 }
 
-/// A chord of a progression with its own options, for [`sequence_with`].
+/// A chord of a progression with its own options, for [`sequence`].
 ///
 /// Each option that is `Some` replaces the shared one
 /// ([`SequenceOptions::options`]) for this chord, and `None` keeps the shared
@@ -444,7 +443,7 @@ impl Default for VoicingOptions {
 ///     options: VoicingOptions { voices: Some(Voices::Count(4)), ..Default::default() },
 ///     ..Default::default()
 /// };
-/// let voicings = voicing::sequence_with(&["Dm7".into(), five, "Cmaj7".into()], four);
+/// let voicings = voicing::sequence(&["Dm7".into(), five, "Cmaj7".into()], four);
 /// let sizes: Vec<usize> = voicings.iter().flatten().map(Vec::len).collect();
 /// assert_eq!(sizes, [4, 5, 4]);
 /// ```
@@ -524,12 +523,12 @@ impl From<&str> for VoicingChord {
     }
 }
 
-/// How to voice a progression, for [`sequence_with`].
+/// How to voice a progression, for [`sequence`].
 ///
 /// ```rust
 /// use tonal_rs::voicing::{self, SequenceOptions};
 /// let options = SequenceOptions { max_leap: Some(2), ..Default::default() };
-/// let voicings = voicing::sequence_with(&["C".into(), "F".into()], options);
+/// let voicings = voicing::sequence(&["C".into(), "F".into()], options);
 /// assert_eq!(voicings.len(), 2);
 /// ```
 #[derive(Debug, Clone, Default)]
@@ -878,7 +877,7 @@ pub fn get_with(chord: &str, options: VoicingOptions) -> Vec<String> {
 ///
 /// ```rust
 /// use tonal_rs::voicing::{self, Extensions, SequenceOptions, VoicingBass, VoicingOptions, Voices};
-/// let voicings = voicing::sequence_with(&["C".into(), "xx".into(), "F".into()], Default::default());
+/// let voicings = voicing::sequence(&["C".into(), "xx".into(), "F".into()], Default::default());
 /// assert_eq!(voicings[0].as_deref().unwrap(), ["C3", "G3", "E4"]);
 /// assert_eq!(voicings[1], None);
 /// assert_eq!(voicings[2].as_deref().unwrap(), ["F3", "A3", "C4"]);
@@ -892,14 +891,11 @@ pub fn get_with(chord: &str, options: VoicingOptions) -> Vec<String> {
 ///     },
 ///     ..Default::default()
 /// };
-/// let voicings = voicing::sequence_with(&["Cmaj7".into(), "Am7".into()], chart);
+/// let voicings = voicing::sequence(&["Cmaj7".into(), "Am7".into()], chart);
 /// assert_eq!(voicings[0].as_deref().unwrap(), ["C3", "G3", "B3", "D4", "E4"]);
 /// assert_eq!(voicings[1].as_deref().unwrap(), ["A2", "G3", "B3", "C4", "E4"]);
 /// ```
-pub fn sequence_with(
-    chords: &[VoicingChord],
-    options: SequenceOptions,
-) -> Vec<Option<Vec<String>>> {
+pub fn sequence(chords: &[VoicingChord], options: SequenceOptions) -> Vec<Option<Vec<String>>> {
     let SequenceOptions {
         options: shared,
         max_leap,
@@ -922,6 +918,24 @@ pub fn sequence_with(
         },
     );
     path.voicings
+}
+
+/// Get a voicing for each chord of a progression. It is [`sequence`].
+///
+/// ```rust
+/// # #![allow(deprecated)]
+/// use tonal_rs::voicing;
+/// assert_eq!(
+///     voicing::sequence_with(&["C".into(), "F".into()], Default::default()),
+///     voicing::sequence(&["C".into(), "F".into()], Default::default())
+/// );
+/// ```
+#[deprecated(note = "use `voicing::sequence`, which takes the same options")]
+pub fn sequence_with(
+    chords: &[VoicingChord],
+    options: SequenceOptions,
+) -> Vec<Option<Vec<String>>> {
+    sequence(chords, options)
 }
 
 #[cfg(test)]
@@ -1332,7 +1346,7 @@ mod tests {
             options,
             ..Default::default()
         };
-        sequence_with(&chords(symbols), shared)
+        sequence(&chords(symbols), shared)
             .into_iter()
             .map(Option::unwrap)
             .collect()
@@ -1444,7 +1458,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let list = sequence_with(&["Dm7".into(), five, "Cmaj7".into()], shared);
+        let list = sequence(&["Dm7".into(), five, "Cmaj7".into()], shared);
         let sizes: Vec<usize> = list.iter().flatten().map(Vec::len).collect();
         assert_eq!(sizes, [4, 5, 4]);
     }
@@ -1497,7 +1511,7 @@ mod tests {
             max_leap: Some(2),
             ..Default::default()
         };
-        let list = sequence_with(&chords(&["C", "F", "G", "C"]), options);
+        let list = sequence(&chords(&["C", "F", "G", "C"]), options);
         let list: Vec<Vec<String>> = list.into_iter().map(Option::unwrap).collect();
         for pair in list.windows(2) {
             let from: Vec<&str> = pair[0].iter().map(String::as_str).collect();
@@ -1515,16 +1529,16 @@ mod tests {
     #[test]
     fn sequence_chords_without_voicings_keep_their_place() {
         assert_eq!(
-            sequence_with(&chords(&["C", "xx", "F"]), Default::default()),
+            sequence(&chords(&["C", "xx", "F"]), Default::default()),
             [
                 Some(s(&["C3", "G3", "E4"])),
                 None,
                 Some(s(&["F3", "A3", "C4"])),
             ]
         );
-        assert!(sequence_with(&[], Default::default()).is_empty());
+        assert!(sequence(&[], Default::default()).is_empty());
         assert_eq!(
-            sequence_with(&chords(&["xx", ""]), Default::default()),
+            sequence(&chords(&["xx", ""]), Default::default()),
             [None, None]
         );
     }

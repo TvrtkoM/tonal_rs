@@ -88,8 +88,8 @@ the next major version.
 - **Breaking** `voicing_dictionary::LEFTHAND` (and `voicing_dictionary::all`) fixes three
   voicings that held a wrong note: `69` is `3M 5P 6M 9M` (was `3M 5P 6A 9M`, so `C69` had `A#`
   and now has `A`), `o7` is `1P 3m 5d 7d` and `5d 7d 8P 10m` (was `... 6M ...`, so `Co7` has
-  `Bbb`, not `A`), and `7#11` is `7m 9M 11A 13M` (was `... 13A`). `voicing::search`,
-  `voicing::get` and `voicing::sequence` return the fixed notes.
+  `Bbb`, not `A`), and `7#11` is `7m 9M 11A 13M` (was `... 13A`).
+  `voicing::get_default` returns the fixed notes.
 - **Breaking** `chord::get` and `chord::get_chord` name a chord type without a long name by its
   symbol: `Cadd9` is named `Cadd9` (was `C `), as are `C2`, `C4` and `C7b9#9`, `Cadd9/E` is
   `Cadd9 over E` (was `C  over E`), and `add9` without tonic is `add9` (was `""`). No name has
@@ -197,6 +197,11 @@ the next major version.
 - **Breaking** `voicing::search` takes a `voicing::VoicingOptions` and returns every voicing that
   fits by rules, best first, as `voicing::search_with` does: the dictionary form `search(chord,
   range, dictionary)` is removed. Use `search(chord, VoicingOptions { range, .. })`.
+- **Breaking** `voicing::sequence` takes `&[VoicingChord]` and a `voicing::SequenceOptions`, voices
+  the progression along the smoothest path and returns `Vec<Option<Vec<String>>>`, as
+  `voicing::sequence_with` does: the dictionary form `sequence(chords, range, dictionary,
+  voice_leading, last_voicing)` is removed. Use `sequence(&["C".into(), "F".into()],
+  SequenceOptions { options: VoicingOptions { range, previous, .. }, .. })`.
 - **Breaking** `pcset::num` and `IntoPcset::pcset_num` return `Option<i32>`: `None` for an invalid
   set (was `0`, which is also the empty set's number). `pcset::chroma` returns `Option<String>`:
   `None` for an invalid set (was `"000000000000"`, which is also the empty set's chroma). Write
@@ -266,8 +271,13 @@ the next major version.
 - `roman_numeral::tokenize_applied`: use `roman_numeral::tokenize`, which returns the same
   5-tuple.
 - `chord::chord_scales_with`: use `chord::chord_scales`, which takes the same options.
-- `voicing::get_with` and `voicing::search_with`: use `voicing::get` and `voicing::search`, which
-  take the same options.
+- `voicing::get_with`, `voicing::search_with` and `voicing::sequence_with`: use `voicing::get`,
+  `voicing::search` and `voicing::sequence`, which take the same options.
+
+### Removed
+
+- **Breaking** `voicing::DEFAULT_RANGE`, the range of the dictionary voicings: write `["C3", "C5"]`.
+  The rules use the same range when `VoicingOptions::range` isn't set.
 
 ## [1.11.0] - 2026-12-29
 
